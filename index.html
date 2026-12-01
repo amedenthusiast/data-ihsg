@@ -626,17 +626,19 @@ function stockPage() {
     escape(stock.sector||"")+updateLine(source,"stock-update"),
     tickerSearch())+
     `<div class="tabs" aria-label="Stock detail views">${tabs(details,"detail",view.detail)}</div>`;
-  const chart=panel("Price Chart · "+escape(stock.code),null,`<tv-advanced-chart symbol="IDX:${escape(stock.code)}" interval="1D"
-    timezone="Asia/Jakarta" studies='["STD;Stochastic_RSI","STD;MACD"]' allow-symbol-change></tv-advanced-chart>`);
+  if(view.detail==="summary"){
+    const chart=panel("Price Chart · "+escape(stock.code),null,`<tv-advanced-chart symbol="IDX:${escape(stock.code)}" interval="1D"
+      timezone="Asia/Jakarta" studies='["STD;Stochastic_RSI","STD;MACD"]' allow-symbol-change></tv-advanced-chart>`);
+    return head+stockSummary(stock)+chart;
+  }
   const body={
-    summary:()=>stockSummary(stock),
     types:()=>typeDetail(stock.code),
     balance:()=>balances(stock),
     investor:()=>investorDetail(stock.code),
     own5:()=>ownership("own5",stock.code),
     own1:()=>ownership("own1",stock.code)
   }[view.detail]();
-  return view.detail==="summary"?head+body+chart:head+chart+body;
+  return head+body;
 }
 let summaries={};
 let stockTickers=new Set();
