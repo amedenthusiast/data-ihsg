@@ -25,13 +25,14 @@ jobs:
     permissions:
       contents: write
     env:
-      INPUT_FOLDER: ${{ runner.temp }}/idx-reports
       SNAPSHOT_REF: refs/heads/idx-data-snapshots
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Set report directory
+        run: echo "INPUT_FOLDER=$RUNNER_TEMP/idx-reports" >> "$GITHUB_ENV"
       - name: Restore recent source reports
         uses: actions/cache/restore@v4
         with:
@@ -47,7 +48,7 @@ jobs:
           cp snapshots/{dashboard.json.gz,market.json,details.json.gz,summary.json.gz} site/
           if git ls-remote --exit-code origin "$SNAPSHOT_REF" > /dev/null; then
             git fetch --no-tags --depth=1 origin "$SNAPSHOT_REF"
-            git archive FETCH_HEAD | tar -x -C site
+            git archive FETCH_HEAD dashboard.json.gz market.json details.json.gz summary.json.gz | tar -x -C site
             git rev-parse FETCH_HEAD > "$RUNNER_TEMP/snapshot-parent"
           else
             result=$?
