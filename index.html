@@ -136,6 +136,24 @@ tv-advanced-chart{display:block;min-height:360px;height:clamp(360px,58vh,640px);
 .class-treemap{display:block;width:100%;height:auto}
 .class-treemap text{fill:#fff;font-size:15px;pointer-events:none}
 @media(max-width:760px){.ownership-grid{grid-template-columns:1fr}.ownership-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+:root{--foreign-outline:#fff}
+:root[data-theme="light"]{--foreign-outline:#000}
+.ownership-module .bar-row{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) 8ch;column-gap:10px;min-height:28px}
+.ownership-module .bar-row>span:first-child{overflow-wrap:anywhere}
+.ownership-module .bar-row>span:last-child{white-space:nowrap;font-size:12px}
+.ownership-module .panelhead select{max-width:100%}
+.chart-detail-tip{position:fixed;pointer-events:none;z-index:20;padding:8px 11px;max-width:min(320px,calc(100vw - 16px));border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);box-shadow:0 3px 14px #0004;font-size:12px;white-space:pre-line;overflow-wrap:anywhere}
+[data-chart-detail]{cursor:help}
+[data-chart-detail]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg [data-chart-detail]:focus-visible rect{stroke:var(--ink);stroke-width:2}
+.class-treemap{max-height:190px}
+.class-treemap text{fill:#fff;font-size:11px;font-weight:700}
+.treemap-key{margin:7px 0 0;padding:0;list-style:none}
+.treemap-key li{display:grid;grid-template-columns:1.5em minmax(0,1fr) auto;gap:5px;align-items:baseline;padding:3px 0;border-bottom:1px solid var(--line);font-size:12px}
+.treemap-key li>span:nth-child(2){overflow-wrap:anywhere}
+.treemap-key li>span:last-child{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.treemap-key b{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -312,13 +330,52 @@ app.addEventListener("keydown",event=>{
 function ticker(code) {
   return `<button data-action="ticker" data-value="${escape(code)}">${escape(code)}</button>`;
 }
+function chartDetail(lines) {
+  const description=lines.filter(Boolean).join("\n");
+  return `tabindex="0" data-chart-detail="${escape(description)}" aria-label="${escape(description)}"`;
+}
+const exactShares=value=>Number.isFinite(value)?integer(value)+" shares":"Shares unavailable";
+const chartTip=document.createElement("div");
+chartTip.className="chart-detail-tip";
+chartTip.hidden=true;
+chartTip.setAttribute("aria-hidden","true");
+document.body.append(chartTip);
+let activeChartPoint=null;
+function hideChartDetail() {
+  chartTip.hidden=true;
+  activeChartPoint=null;
+}
+function showChartDetail(event) {
+  const point=event.target.closest("[data-chart-detail]");
+  if(!point)return;
+  activeChartPoint=point;
+  chartTip.textContent=point.dataset.chartDetail;
+  chartTip.hidden=false;
+  const target=point.getBoundingClientRect();
+  const keyFocus=event.type==="focusin"||event.detail===0;
+  const x=keyFocus?target.left+target.width/2:event.clientX;
+  const y=keyFocus?target.top:event.clientY;
+  const left=Math.min(x+10,document.documentElement.clientWidth-chartTip.offsetWidth-8);
+  const above=y-chartTip.offsetHeight-12;
+  const top=above>=8?above:Math.min(y+12,window.innerHeight-chartTip.offsetHeight-8);
+  chartTip.style.left=Math.max(8,left)+"px";
+  chartTip.style.top=Math.max(8,top)+"px";
+}
+for(const name of ["pointermove","focusin","click"])app.addEventListener(name,showChartDetail);
+for(const name of ["pointerout","focusout"])app.addEventListener(name,event=>{
+  if(activeChartPoint?.contains(event.target)&&!activeChartPoint.contains(event.relatedTarget))hideChartDetail();
+});
+document.addEventListener("keydown",event=>{if(event.key==="Escape")hideChartDetail();});
+document.addEventListener("click",event=>{if(!event.target.closest("[data-chart-detail]"))hideChartDetail();});
+window.addEventListener("scroll",hideChartDetail,{passive:true,capture:true});
+window.addEventListener("resize",hideChartDetail);
 function hbars(values, formatter, diverging = false) {
   if (!values.length) return '<p class="empty">No results for this filter.</p>';
   const max = Math.max(...values.map(row => Math.abs(row[1]))) || 1;
-  return `<div class="bars">${values.map(([label, value, html]) => {
+  return `<div class="bars">${values.map(([label, value, html, detail]) => {
     const width = Math.abs(value / max) * (diverging ? 50 : 100);
     const left = diverging ? (value < 0 ? 50-width : 50) : 0;
-    return `<div class="bar-row"><span>${html || escape(label)}</span><div class="track" aria-hidden="true">${diverging ? '<div class="zero"></div>' : ''}<div class="fill" style="left:${left}%;width:${width}%;background:${value < 0 ? palette[4] : palette[0]}"></div></div><span>${formatter(value)}</span></div>`;
+    return `<div class="bar-row" ${chartDetail(detail||[label,formatter(value)])}><span>${html || escape(label)}</span><div class="track" aria-hidden="true">${diverging ? '<div class="zero"></div>' : ''}<div class="fill" style="left:${left}%;width:${width}%;background:${value < 0 ? palette[4] : palette[0]}"></div></div><span>${formatter(value)}</span></div>`;
   }).join("")}</div>`;
 }
 const dateLabel = date => new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeZone:"UTC"}).format(new Date(date+"T00:00:00Z"));
@@ -378,8 +435,8 @@ function plotFrame(points, legends, mode, unit, fixedMax) {
       let total=0;
       return p.values.map((v,n)=>{
         const prev=total;total+=v;
-        const label=dateLabel(p.date)+" · "+legends[n][0]+": "+fmt(v)+(p.raw?" · "+format(p.raw[n])+" shares":"");
-        return v>0?`<rect class="chart-hit" tabindex="${points.length<20?0:-1}" x="${x(i)-step*.3}" y="${y(total)}" width="${step*.6}" height="${y(prev)-y(total)}" fill="${legends[n][1]}" stroke="${legends[n][2]?"#000":"var(--panel)"}" stroke-opacity="${legends[n][2]?0.5:1}" stroke-width="${legends[n][2]?2:0.7}" data-tip="${escape(label)}" aria-label="${escape(label)}"/>`:"";
+        const label=[dateLabel(p.date),legends[n][0],fmt(v),p.raw?exactShares(p.raw[n]):""].filter(Boolean);
+        return v>0?`<rect class="chart-hit" ${chartDetail(label)} x="${x(i)-step*.3}" y="${y(total)}" width="${step*.6}" height="${y(prev)-y(total)}" fill="${legends[n][1]}" stroke="${legends[n][2]?"var(--foreign-outline)":"var(--panel)"}" stroke-opacity="${legends[n][2]?0.5:1}" stroke-width="${legends[n][2]?2:0.7}" />`:"";
       }).join("");
     }).join("");
   }
@@ -388,7 +445,7 @@ function plotFrame(points, legends, mode, unit, fixedMax) {
     return `<rect class="chart-hit" tabindex="${points.length<=65?"0":"-1"}" x="${x(i)-step/2}" y="${top}" width="${step}" height="${bottom-top}" fill="transparent" data-tip="${escape(label)}" aria-label="${escape(label)}"/>`;
   }).join("");
   return `<div class="chart-wrap"><svg class="chart" viewBox="0 0 ${width} ${height}" aria-label="Chart ${escape(legends.map(l=>l[0]).join(", "))}">${axis}${shape}${hits}${dates}</svg><div class="chart-tip" hidden></div></div>`+
-    (legends.length>1?`<div class="legend">${legends.map(([label,color,outlined])=>`<span><i class="dot" style="background:${color}${outlined?";border:2px solid rgb(0 0 0 / .5)":""}"></i>${escape(label)}</span>`).join("")}</div>`:"");
+    (legends.length>1?`<div class="legend">${legends.map(([label,color,outlined])=>`<span><i class="dot" style="background:${color}${outlined?";border:2px solid color-mix(in srgb,var(--foreign-outline) 50%,transparent)":""}"></i>${escape(label)}</span>`).join("")}</div>`:"");
 }
 function showTip(event) {
   const hit=event.target.closest("[data-tip]");
@@ -549,15 +606,15 @@ function heatValue(value, text, maximum) {
 }
 function ownershipMix(rows, formatter) {
   const maximum=Math.max(1,...rows.map(([,local,foreign])=>local+foreign));
-  return `<div class="bars">${rows.map(([label,local,foreign])=>`<div class="bar-row"><span>${escape(label)}</span>
-    <div class="track" title="${escape("Local "+formatter(local)+" · Foreign "+formatter(foreign))}">
+  return `<div class="bars">${rows.map(([label,local,foreign,details])=>`<div class="bar-row" ${chartDetail([details[0][0],label,...details.flatMap(lines=>lines.slice(1))])}><span>${escape(label)}</span>
+    <div class="track">
       <div class="ownership-stack" style="width:${100*(local+foreign)/maximum}%">
-        <span style="flex-grow:${local};background:${chartLocal}"></span><span style="flex-grow:${foreign};background:${chartForeign}"></span>
+        ${[[local,chartLocal],[foreign,chartForeign]].map(([value,color],i)=>value>0?`<span ${chartDetail(details[i])} style="flex-grow:${value};background:${color}"></span>`:"").join("")}
       </div>
     </div><span>${formatter(local+foreign)}</span></div>`).join("")}</div>
     <div class="legend"><span><i class="dot" style="background:${chartLocal}"></i>Local</span><span><i class="dot" style="background:${chartForeign}"></i>Foreign</span></div>`;
 }
-function shareholderSummary(allRows, visibleRows, changeLabel, unit) {
+function shareholderSummary(allRows, visibleRows, changeLabel, unit, period) {
   const ranked=allRows.filter(row=>Number.isFinite(row[4])&&row[4]>0).sort((a,b)=>b[4]-a[4]);
   if(!ranked.length)return "";
   const sum=rows=>rows.reduce((total,row)=>total+row[4],0);
@@ -567,20 +624,21 @@ function shareholderSummary(allRows, visibleRows, changeLabel, unit) {
     ["Largest shareholder",pct(ranked[0][4]),ranked[0][1]]]);
   const groups=[["Top 1",ranked.slice(0,1),"#115e59"],["Ranks 2–3",ranked.slice(1,3),"#16856c"],
     ["Ranks 4–5",ranked.slice(3,5),"#55a896"],["Rank 6 onward",ranked.slice(5),"#9ac9be"]]
-    .map(([label,rows,color])=>[label,sum(rows),color]);
+    .map(([label,rows,color])=>[label,sum(rows),color,rows]);
   if(stake<=100)groups.push(["Other holdings",100-stake,"#94a3b8"]);
   const concentration=groups.filter(([,value])=>value>0);
-  const bar=stake<=100?`<div class="concentration-bar" aria-label="Ownership concentration">${concentration.map(([label,value,color])=>
-    `<span title="${escape(label+" · "+pct(value))}" style="width:${value}%;background:${color}">${value>=11?pct(value):""}</span>`).join("")}</div>
+  const bar=stake<=100?`<div class="concentration-bar" aria-label="Ownership concentration">${concentration.map(([label,value,color,rows])=>
+    `<span ${chartDetail([period,label,pct(value),...(rows?rows.slice(0,6).map(row=>row[1]+" · "+pct(row[4])+" · "+exactShares(row[7])):[]),rows?.length>6?`${rows.length-6} more positions`:""])} style="width:${value}%;background:${color}">${value>=11?pct(value):""}</span>`).join("")}</div>
     <div class="legend">${concentration.map(([label,value,color])=>`<span><i class="dot" style="background:${color}"></i>${label} · ${pct(value)}</span>`).join("")}</div>`:
     '<p class="empty">Reported stakes exceed 100% in this report. See the individual positions below.</p>';
   const shown=visibleRows.filter(row=>Number.isFinite(row[4])&&row[4]>0).sort((a,b)=>b[4]-a[4]);
   const formatter=unit==="shares"?compactShares:unit==="relative"?pct:value=>pp(value).replace(/^\+/,"")+" pp";
+  const holdingDetail=row=>[period,row[1],displayLabel(row[2]),"Current stake: "+pct(row[4]),"Current: "+exactShares(row[7]),"Previous stake: "+pct(row[5]),"Previous: "+exactShares(row[8]),"Stake change: "+signedValue(stakeChange(row),v=>format(v)+" pp")];
   const movement=visibleRows.map(row=>[row[1],unit==="shares"?(Number.isFinite(row[7])&&Number.isFinite(row[8])?row[7]-row[8]:null):
-    unit==="relative"?relativeChange(row[5],row[4]):stakeChange(row)]);
+    unit==="relative"?relativeChange(row[5],row[4]):stakeChange(row),null,holdingDetail(row)]);
   const deltas=visibleRows.map(stakeChange).filter(Number.isFinite);
   const status=["New","Existing","Exited"].map(label=>label+": "+visibleRows.filter(row=>row[6]===label).length).join(" · ");
-  const structure=hbars(shown.slice(0,15).map(row=>[row[1],unit==="shares"?row[7]:row[4]]).filter(([,value])=>Number.isFinite(value)),
+  const structure=hbars(shown.slice(0,15).map(row=>[row[1],unit==="shares"?row[7]:row[4],null,holdingDetail(row)]).filter(([,value])=>Number.isFinite(value)),
     unit==="shares"?compactShares:pct);
   return cards+ownershipModule("Ownership Concentration",bar)+`<div class="ownership-grid">
     ${ownershipModule("Ownership Structure",structure)}
@@ -622,7 +680,7 @@ function ownership(source, code = "") {
   const term=view.ownerSearch.trim().toUpperCase();
   const selectedCode=code||(/^[A-Z0-9]{4}$/.test(term)&&rows.some(row=>row[0]===term)?term:"");
   const summary=selectedCode?shareholderSummary(owners[source].filter(row=>row[0]===selectedCode),
-    rows.filter(row=>row[0]===selectedCode),source==="own1"?"1M Ownership Change":"Ownership Change Between Reports",view.shareholderUnit):
+    rows.filter(row=>row[0]===selectedCode),source==="own1"?"1M Ownership Change":"Ownership Change Between Reports",view.shareholderUnit,sources[source]?.period):
     '<p class="stamp">Search an exact ticker to see its ownership concentration and movements.</p>';
   const period=sources[source]?.period;
   const caption=period?`<p class="stamp">Report period: ${escape(period)}</p>`:"";
@@ -654,17 +712,16 @@ function investorRows(code) {
     return [origin,label,old,now,now-old,before,after,before==null||after==null?null:after-before];
   });
 }
-function classificationTiles(items,width=280,height=190) {
+function classificationTiles(items,period,width=280,height=150) {
   const tiles=[];
   function split(group,x,y,w,h) {
     if(group.length===1){
       const {label,origin,value,pct:share}=group[0];
+      const rank=items.indexOf(group[0])+1;
       const color=origin==="Local"?chartLocal:chartForeign;
-      const detail=label+" · "+integer(value)+" shares · "+pct(share);
-      const textWidth=Math.floor((w-12)/6);
-      const title=textWidth<label.length?label.slice(0,Math.max(0,textWidth-1))+"…":label;
-      tiles.push(`<g><title>${escape(detail)}</title><rect x="${x+1}" y="${y+1}" width="${Math.max(0,w-2)}" height="${Math.max(0,h-2)}" rx="3" fill="${color}"/>${w>56&&h>26?
-        `<text x="${x+7}" y="${y+16}">${escape(title)}</text>${h>43?`<text x="${x+7}" y="${y+33}">${compactShares(value)} · ${pct(share)}</text>`:""}`:""}</g>`);
+      const detail=[period,origin+" · "+label,pct(share),exactShares(value)];
+      tiles.push(`<g ${chartDetail(detail)}><rect x="${x+.5}" y="${y+.5}" width="${Math.max(0,w-1)}" height="${Math.max(0,h-1)}" rx="3" fill="${color}"/>${w>=19&&h>=16?
+        `<text x="${x+w/2}" y="${y+h/2}" text-anchor="middle" dominant-baseline="central">${rank}</text>`:""}</g>`);
       return;
     }
     const total=group.reduce((sum,item)=>sum+item.value,0);
@@ -676,7 +733,8 @@ function classificationTiles(items,width=280,height=190) {
     split(group.slice(cut),x+(across?firstWidth:0),y+(across?0:firstHeight),across?w-firstWidth:w,across?h:h-firstHeight);
   }
   if(items.length)split(items,0,0,width,height);
-  return `<svg class="class-treemap" viewBox="0 0 ${width} ${height}" role="img" aria-label="Ownership composition by investor category">${tiles.join("")}</svg>`;
+  return `<svg class="class-treemap" viewBox="0 0 ${width} ${height}" role="group" aria-label="Ownership composition by investor category">${tiles.join("")}</svg>
+    <ol class="treemap-key">${items.map(({label,origin,value,pct:share},i)=>`<li ${chartDetail([period,origin+" · "+label,pct(share),exactShares(value)])}><b>${i+1}</b><span>${escape(label)}</span><span>${pct(share)} · ${compactShares(value)}</span></li>`).join("")}</ol>`;
 }
 function investorDetail(code) {
   const data=investorRows(code);
@@ -705,7 +763,7 @@ function investorDetail(code) {
     const entries=ranked.slice(0,5).map(row=>({origin,label:row[1],value:row[3],pct:row[6]}));
     const other=ranked.slice(5).reduce((sum,row)=>sum+row[3],0);
     if(other)entries.push({origin,label:"Other categories",value:other,pct:100*other/total});
-    return `<div><p class="stamp">${origin}</p>${classificationTiles(entries)}</div>`;
+    return `<div><p class="stamp">${origin}</p>${classificationTiles(entries,period)}</div>`;
   }).join("");
   const chartControls=select("investorMetric",{shares:"Shares",pp:"Percentage points",relative:"Relative (%)"},metric,"Movement units")+
     select("investorTop",{"3":"Top 3 per side","5":"Top 5 per side","10":"Top 10 per side"},view.investorTop,"Number of movements");
@@ -725,7 +783,9 @@ function investorDetail(code) {
   ]),id,headers);
   return panel("IDX Investor Classification",null,(period?`<p class="stamp">Report period: ${escape(period)}</p>`:"")+controls+cards+
     `<div class="ownership-grid">${ownershipModule("Ownership Composition",composition?`<div class="composition-pair">${composition}</div>`:'<p class="empty">No current holdings for this selection.</p>')}
-    ${ownershipModule("Ownership Movement",movementBars(rows.map(row=>[row[0]+" · "+row[1],delta(row)]),formatter,Number(view.investorTop)),chartControls)}</div>`+
+    ${ownershipModule("Ownership Movement",movementBars(rows.map(row=>[row[0]+" · "+row[1],delta(row),null,[period,row[0]+" · "+row[1],
+      "Current: "+pct(row[6])+" · "+exactShares(row[3]),"Previous: "+pct(row[5])+" · "+exactShares(row[2]),
+      "Change: "+signedValue(row[4],exactShares)+" · "+signedValue(row[7],v=>format(v)+" pp")]]),formatter,Number(view.investorTop)),chartControls)}</div>`+
     ownershipModule("Investor Classification Details",grid));
 }
 function tickerSearchResults(query) {
@@ -838,12 +898,20 @@ function typeDetail(code) {
     })]);
   const positionFormat=view.typeDisplay==="pct"?pct:compactShares;
   const position=value=>view.typeDisplay==="pct"?share(value):value;
-  const composition=visible.map(([label,current])=>[label,position(filteredSum(current,indices.filter(i=>i<2)))??0,
-    position(filteredSum(current,indices.filter(i=>i>=2)))??0]);
+  const currentDate=investorTypePeriod?dateLabel(investorTypePeriod):"";
+  const previousDate=previousInvestorTypePeriod?dateLabel(previousInvestorTypePeriod):"";
+  const composition=visible.map(([label,current])=>{
+    const values=[filteredSum(current,indices.filter(i=>i<2)),filteredSum(current,indices.filter(i=>i>=2))];
+    return [label,...values.map(value=>position(value)??0),values.map((value,i)=>[currentDate,(i===0?"Local":"Foreign")+" · "+label,pct(share(value)),exactShares(value)])];
+  });
   const movement=visible.flatMap(([label,current,prior])=>[["Local",local],["Foreign",foreign]].flatMap(([origin,bucket])=>{
     const selected=bucket.filter(i=>indices.includes(i));
     if(!previous||!selected.length||selected.some(i=>!Number.isFinite(prior[i])))return [];
-    return [[origin+" · "+label,change(filteredSum(prior,selected),filteredSum(current,selected))]];
+    const before=filteredSum(prior,selected),after=filteredSum(current,selected);
+    const delta=change(before,after);
+    return [[origin+" · "+label,delta,null,[currentDate+" vs "+previousDate,origin+" · "+label,
+      "Current: "+pct(share(after))+" · "+exactShares(after),"Previous: "+pct(priorTotal?100*before/priorTotal:null)+" · "+exactShares(before),
+      "Change: "+signedValue(delta,formatter)]]];
   }));
   const headers=["Investor type",...indices.flatMap(i=>[buckets[i],buckets[i]+" 1M Δ"])];
   const id="investor-types",sort=tableSorts.get(id);
@@ -870,6 +938,7 @@ function typeDetail(code) {
     ownershipModule("Detailed Ownership Table",grid));
 }
 function render(focusField) {
+  hideChartDetail();
   document.querySelector("#ai-fab").hidden = !["screen","detail"].includes(view.page);
   nav.innerHTML = tabs(pages,"page",view.page);
   app.innerHTML = ({ihsg:marketPage,screen:screenPage,detail:stockPage})[view.page]();
