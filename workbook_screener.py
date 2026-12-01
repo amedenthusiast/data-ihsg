@@ -56,6 +56,15 @@ def build(manifest, public, extras, output):
     old_columns = {(dataset, column.casefold()): label for label, dataset, column, *_ in source["catalogue"]}
     mapping = {label: old_columns.get((dataset, column.casefold()), label)
                for label, dataset, column, *_ in manifest["catalogue"]}
+    supplemental_fields = {
+        "1M Reksadana Foreign Accum": "#,###",
+        "%1M Reksadana Foreign Accum": "0.00%",
+        "No. of Shares held by ETF": "#,###",
+        "% Shares held by ETF": "0.00%",
+    }
+    supplementary = [[label, "Snapshot historis", label, "SORT", shape, "VALUE"]
+                     for label, shape in supplemental_fields.items() if label not in mapping]
+    mapping.update({label: label for label, *_ in supplementary})
     stocks = {}
     for row in source["screen"]:
         code = row["code"]
@@ -64,7 +73,7 @@ def build(manifest, public, extras, output):
                         for label, old in mapping.items()
                         if row.get(old, supplemental.get(old, supplemental.get(label))) is not None}
     available = {key for row in stocks.values() for key in row}
-    store_snapshot(output, {**manifest, "stocks": stocks, "periods": source.get("screenerPeriods", {}),
+    store_snapshot(output, {**manifest, "supplementary": supplementary, "stocks": stocks, "periods": source.get("screenerPeriods", {}),
                             "missing": [label for label in mapping if label not in available]})
     print(f"{len(mapping)} criteria, {len(available)} with previously published values, {len(stocks)} tickers")
 

@@ -45,7 +45,7 @@ jobs:
           ASSESSMENT_ENDPOINT: ${{ vars.ASSESSMENT_ENDPOINT }}
         run: |
           mkdir site
-          cp index.html site/
+          cp index.html presets.json site/
           cp snapshots/{dashboard.json.gz,market.json,details.json.gz,summary.json.gz} site/
           cp workbook-criteria.json "$RUNNER_TEMP/workbook-criteria.json"
           if git ls-remote --exit-code origin "$SNAPSHOT_REF" > /dev/null; then
@@ -95,6 +95,16 @@ jobs:
       - name: Build dashboard and report source periods
         run: |
           python build_data.py "$INPUT_FOLDER" site/dashboard.json.gz site/summary.json.gz
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          destination = Path("site/market.json")
+          current = json.loads(destination.read_text())
+          rows = {row["date"]: row for row in json.loads(Path("market.json").read_text())["rows"]}
+          rows.update({row["date"]: {**rows.get(row["date"], {}), **row} for row in current["rows"]})
+          current["rows"] = [rows[day] for day in sorted(rows)]
+          destination.write_text(json.dumps(current, separators=(",", ":")), encoding="utf-8")
+          PY
           python market_data.py "$INPUT_FOLDER" site/market.json
           python detail_data.py "$INPUT_FOLDER" site/details.json.gz
           python workbook_screener.py build "$RUNNER_TEMP/workbook-criteria.json" dashboard.json.gz extra_metrics.json.gz site/workbook-screener.json.gz --previous "$RUNNER_TEMP/prior-workbook-screener.json.gz"
