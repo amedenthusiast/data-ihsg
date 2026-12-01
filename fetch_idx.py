@@ -65,6 +65,17 @@ def retry_after(value):
         except (TypeError, ValueError, OverflowError):
             return 0
 
+def solve_cloudflare(url):
+    res = requests.post(
+        "http://localhost:8191/v1",
+        json={"cmd": "request.get", "url": url, "maxTimeout": 60000},
+        timeout=65,
+    ).json()
+    solution = res["solution"]
+    for c in solution.get("cookies", []):
+        SESSION.cookies.set(c["name"], c["value"], domain=c.get("domain", ".idx.co.id"))
+    SESSION.headers["User-Agent"] = solution["userAgent"]
+    return solution["response"].encode("utf-8")
 
 def request_headers(url):
     path = urlsplit(url).path.lower()
