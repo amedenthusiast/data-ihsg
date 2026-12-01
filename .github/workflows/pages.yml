@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
+      id-token: write
     env:
       SNAPSHOT_REF: refs/heads/idx-data-snapshots
     steps:
@@ -46,9 +47,13 @@ jobs:
           mkdir site
           cp index.html site/
           cp snapshots/{dashboard.json.gz,market.json,details.json.gz,summary.json.gz} site/
+          cp workbook-criteria.json "$RUNNER_TEMP/workbook-criteria.json"
           if git ls-remote --exit-code origin "$SNAPSHOT_REF" > /dev/null; then
             git fetch --no-tags --depth=1 origin "$SNAPSHOT_REF"
             git archive FETCH_HEAD dashboard.json.gz market.json details.json.gz summary.json.gz | tar -x -C site
+            if git cat-file -e FETCH_HEAD:workbook-screener.json.gz; then
+              git show FETCH_HEAD:workbook-screener.json.gz > "$RUNNER_TEMP/prior-workbook-screener.json.gz"
+            fi
             git rev-parse FETCH_HEAD > "$RUNNER_TEMP/snapshot-parent"
           else
             result=$?
@@ -61,11 +66,38 @@ jobs:
         run: |
           python -m pip install 'openpyxl==3.1.5' 'PyMuPDF==1.28.0'
           python fetch_idx.py "$INPUT_FOLDER" "$RUNNER_TEMP/source-status.json" --links "$REPORT_URLS"
+      - name: Authenticate to Google Drive
+        id: google_drive
+        if: ${{ vars.WORKBOOK_FILE_ID != '' && vars.GOOGLE_WIF_PROVIDER != '' && vars.GOOGLE_SERVICE_ACCOUNT != '' }}
+        continue-on-error: true
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/drive.readonly
+          create_credentials_file: false
+      - name: Refresh workbook criteria from Google Drive
+        if: ${{ steps.google_drive.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          FILE_ID: ${{ vars.WORKBOOK_FILE_ID }}
+          DRIVE_TOKEN: ${{ steps.google_drive.outputs.access_token }}
+        run: |
+          [[ "$FILE_ID" =~ ^[A-Za-z0-9_-]+$ ]]
+          endpoint="https://www.googleapis.com/drive/v3/files/$FILE_ID"
+          curl --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+            -H "Authorization: Bearer $DRIVE_TOKEN" "$endpoint?fields=mimeType,modifiedTime,size" > "$RUNNER_TEMP/workbook-metadata.json"
+          modified=$(python -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit("Expected a real XLSX file under 64 MiB") if d["mimeType"]!="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" or int(d["size"])>67108864 else print(d["modifiedTime"])' "$RUNNER_TEMP/workbook-metadata.json")
+          curl --fail --silent --show-error --connect-timeout 10 --max-time 90 --max-filesize 67108864 \
+            -H "Authorization: Bearer $DRIVE_TOKEN" "$endpoint?alt=media" -o "$RUNNER_TEMP/Data-IHSG.xlsx"
+          python workbook_screener.py extract "$RUNNER_TEMP/Data-IHSG.xlsx" "$RUNNER_TEMP/workbook-criteria.json" --modified "$modified"
       - name: Build dashboard and report source periods
         run: |
           python build_data.py "$INPUT_FOLDER" site/dashboard.json.gz site/summary.json.gz
           python market_data.py "$INPUT_FOLDER" site/market.json
           python detail_data.py "$INPUT_FOLDER" site/details.json.gz
+          python workbook_screener.py build "$RUNNER_TEMP/workbook-criteria.json" dashboard.json.gz extra_metrics.json.gz site/workbook-screener.json.gz --previous "$RUNNER_TEMP/prior-workbook-screener.json.gz"
           python - "$RUNNER_TEMP/source-status.json" <<'PY'
           import gzip, json, os, sys
           from pathlib import Path
@@ -99,7 +131,7 @@ jobs:
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           GIT_INDEX_FILE: ${{ runner.temp }}/idx-data.index
         run: |
-          git --work-tree="$PWD/site" add -- dashboard.json.gz market.json details.json.gz summary.json.gz
+          git --work-tree="$PWD/site" add -- dashboard.json.gz market.json details.json.gz summary.json.gz workbook-screener.json.gz
           tree=$(git write-tree)
           parent=()
           if [ -f "$RUNNER_TEMP/snapshot-parent" ]; then

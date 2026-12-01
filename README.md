@@ -6,13 +6,14 @@ Dashboard statis yang diterbitkan melalui GitHub Pages. Data diolah dari laporan
 | --- | --- |
 | Kepemilikan di atas 5% | IDX · `*-lima-persen.xlsx` |
 | Kepemilikan di atas 1% | IDX · dua periode bulanan `*-satu-persen.xlsx` |
-| Kepemilikan per Tipe Investor, Screener dan Ringkasan | IDX · `*-tipe.xlsx` |
+| Kepemilikan per Tipe Investor, Single Criteria dan Ringkasan | IDX · `*-tipe.xlsx` |
+| Custom Screener | Kriteria Data IHSG.xlsx, nilai historis yang telah dipublikasikan, serta kriteria Tipe Investor IDX |
 | Klasifikasi Investor BEI | IDX · dua periode bulanan `*-klasifikasi.xlsx` |
 | Balance Position | KSEI · `BalanceposEfek*.zip` |
 | Foreign Flow dan partisipasi lokal/asing IHSG | IDX · Statistik Harian `ds_*.pdf` |
 | Candlestick IHSG | TradingView · `IDX:COMPOSITE` |
 
-Porsi lokal, asing, individu, dan kelompok ≥5% pada Screener menggunakan total saham tanpa warkat sebagai penyebut. Porsi tanpa warkat menggunakan jumlah saham tercatat. Perubahan porsi asing dilaporkan dalam poin persentase. Ringkasan tidak memuat metrik Stockbit atau model MSCI/FTSE dari workbook lama.
+Porsi lokal, asing, individu, dan kelompok ≥5% pada Screener menggunakan total saham tanpa warkat sebagai penyebut. Porsi tanpa warkat menggunakan jumlah saham tercatat. Perubahan porsi asing dilaporkan dalam poin persentase. Metrik Stockbit dan model MSCI/FTSE di Custom Screener menggunakan snapshot historis situs. Kriteria yang belum memiliki nilai historis tetap tampil di daftar.
 
 ## Pembaruan GitHub Pages
 
@@ -21,6 +22,18 @@ Pada **Settings → Pages**, pilih **GitHub Actions**. Atur repository variable 
 Workflow menemukan tautan berkas publik dari [halaman kepemilikan IDX](https://www.idx.co.id/id/perusahaan-tercatat/data-kepemilikan-saham/), [halaman statistik IDX](https://www.idx.co.id/id/data-pasar/laporan-statistik/statistik), dan [Kepemilikan Efek KSEI](https://www.ksei.co.id/id/publikasi/data-dan-statistik/kepemilikan-efek). Pada **Actions → Data IHSG Pages → Run workflow**, parameter `report_urls` menerima tautan berkas resmi jika tautannya tidak ditemukan di halaman daftar.
 
 Respons sementara seperti HTTP 429 dan 5xx dicoba ulang secara terbatas. HTTP 401/403, format yang ditolak, dan sumber yang belum ditemukan muncul di log serta ringkasan run. Snapshot awal di `snapshots/` disusun dari salinan laporan resmi. Versi tervalidasi berikutnya disimpan di branch `idx-data-snapshots` agar deployment berikutnya mempertahankan data saat sumber tidak dapat dibaca. Cek **Periode terbit** pada ringkasan run untuk membedakan publikasi sukses dari pembaruan data.
+
+## Sumber Google Drive untuk Custom Screener
+
+Unggah file `Data IHSG.xlsx` yang sebenarnya. Bagikan sebagai **Viewer** ke service account Google Cloud dan aktifkan Drive API. Untuk autentikasi GitHub Actions, konfigurasi [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) untuk repositori ini, batasi ke branch `main`, dan isi variables `WORKBOOK_FILE_ID`, `GOOGLE_WIF_PROVIDER`, dan `GOOGLE_SERVICE_ACCOUNT`.
+
+Workflow mengunduh workbook ke direktori sementara dan membaca definisi kriteria di tab Screener. Nilai yang ditampilkan di situs berasal dari snapshot historis yang sudah dipublikasikan. Jika koneksi Drive gagal, workflow memakai daftar kriteria terakhir.
+
+Untuk memperbarui ekstrak dari Excel lokal:
+
+```sh
+python workbook_screener.py extract /path/to/Data-IHSG.xlsx workbook-criteria.json --modified 2026-12-01
+```
 
 ## Build lokal dari berkas resmi
 

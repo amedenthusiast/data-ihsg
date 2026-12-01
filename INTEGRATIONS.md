@@ -34,16 +34,3 @@ instructions](./README.md) for supported IDX/KSEI reports and run diagnostics.
    assessment context to your Worker, which calls Gemini. The token is
    held in browser memory for this tab. Keep the Gemini API key in Cloudflare.
 
-## IDX CLI
-
-On Windows, download the repository ZIP from **Code → Download ZIP**.
-Extract it and double-click `start-idx-gui.cmd`. The launcher requires
-Python 3 with Tkinter on Windows, and runs the existing IDX CLI installed
-in the default WSL distro in the background. Once installed, you can use
-the form without writing or running any WSL commands yourself. On Linux
-or macOS with IDX CLI on PATH and Tkinter installed, run `python3 idx_gui.py`.
-
-Enter a ticker, choose **Quote**, **History**, or **Ownership**, then select
-**Ambil data**. For your first ownership query, click **Sinkron KSEI ≥1%**
-to download the maintained register. Use **Simpan hasil** to export CSV or
-JSON on your device. The app displays results locally. Pages uses its separate IDX/KSEI workflow.

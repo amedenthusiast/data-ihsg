@@ -1,0 +1,1069 @@
+{
+  "catalogue": [
+    [
+      "1M Retail Change",
+      "Balance_Analysis",
+      "Change_Ritel",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "1M Foreign Change",
+      "Balance_Analysis",
+      "Change_Foreign",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "1M Institution Change",
+      "Balance_Analysis",
+      "Change_Institution",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "%1M Local MF Change",
+      "Balance_Analysis",
+      "%1M Local MF Change",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "%1M Foreign MF Change",
+      "Balance_Analysis",
+      "%1M Foreign MF Change",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "%1M ETF Change",
+      "Investor_Type_Analysis",
+      "%1M Change_ETF",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "%1M Govt Change",
+      "Investor_Type_Analysis",
+      "%1M Change_Governments",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "%1M ID Change",
+      "Investor_Type_Analysis",
+      "%1M Change_ID",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "%1M FF MSCI Change [Moderate]",
+      "Investor_Type_Analysis",
+      "1M Change_FF MSCI (Moderate)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "%1M FF MSCI Change [Conservative]",
+      "Investor_Type_Analysis",
+      "1M Change_FF MSCI (Conservative)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "%1M FF FTSE Change",
+      "Investor_Type_Analysis",
+      "1M Change_FF FTSE",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Sector",
+      "Master",
+      "Sector",
+      "FILTER",
+      null,
+      "TEXT"
+    ],
+    [
+      "Market Cap",
+      "Master",
+      "Market Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Weight to IHSG",
+      "Master",
+      "Weight to IHSG",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Price",
+      "Master",
+      "Last Price",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Foreign-Owned Companies",
+      "Master",
+      "Foreign (%)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "1M FF >1% Change",
+      "Master",
+      "1 Month FF Change",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "1M FF >1% - HSC Change",
+      "Master",
+      "1 Month FF - HSC Change",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "1M FF excl. CP Change",
+      "Master",
+      "1 Month FF Change_Excl. CP",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "1M FF excl. CP and OT Change",
+      "Master",
+      "1 Month FF Change_Excl. CP and OT",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "FF BEI",
+      "Master",
+      "FF BEI",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Minimum-Adjusted FF",
+      "Master",
+      "Minimum-Adjusted FF",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Selisih FF BEI - Minimum-Adjusted FF",
+      "Master",
+      "Selisih FF BEI - Minimum-Adjusted FF",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "High Shareholder Concentration List",
+      "Master",
+      "HSC",
+      "FILTER",
+      null,
+      "LOGICAL"
+    ],
+    [
+      "MSCI Global Standard Cap",
+      "Master",
+      "Currently Included in MSCI Global Standards Cap",
+      "FILTER",
+      null,
+      "LOGICAL"
+    ],
+    [
+      "MSCI Global Small Cap",
+      "Master",
+      "Currently Included in MSCI Small Cap",
+      "FILTER",
+      null,
+      "LOGICAL"
+    ],
+    [
+      "Progress to MSCI Global Standard Cap",
+      "Master",
+      "Progress of Entering MSCI Global Standards Cap",
+      "SORT",
+      "0.0%",
+      "VALUE"
+    ],
+    [
+      "Progress to MSCI Global Small Cap",
+      "Master",
+      "Progress of Entering MSCI Global Small Cap",
+      "SORT",
+      "0.0%",
+      "VALUE"
+    ],
+    [
+      "Price Needed to Enter MSCI Standard Cap",
+      "Master",
+      "Price Needed to Enter MSCI Standard Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Price Needed to Enter MSCI Small Cap",
+      "Master",
+      "Price Needed to Enter MSCI Small Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Price Needed to Downgrade from MSCI Global Standard Cap",
+      "Master",
+      "Price Needed to Downgrade From MSCI Global Standards Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Price / MSCI Global Standards Cap Exit Ratio",
+      "Master",
+      "Price / MSCI Global Standards Cap Exit Ratio",
+      "SORT",
+      "0.0%",
+      "VALUE"
+    ],
+    [
+      "Price Needed to Downgrade from MSCI Small Cap",
+      "Master",
+      "Price Needed to Downgrade From MSCI Global Small Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Price / MSCI Global Small Cap Exit Ratio",
+      "Master",
+      "Price / MSCI Global Small Cap Exit Ratio",
+      "SORT",
+      "0.0%",
+      "VALUE"
+    ],
+    [
+      "MSCI Standard Cap - FF Market Cap",
+      "Master",
+      "FF Market Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "MSCI - 3M Liquidity",
+      "Master",
+      "ATVR 3M >=15%",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "MSCI - 1Y Liquidity",
+      "Master",
+      "ATVR 1Y >=15%",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "%1M Institution Change",
+      "Master",
+      "1 Month Change_Institution",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "%1M Retail Change",
+      "Master",
+      "1 Month Change_Ritel",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "%1M Foreign Change",
+      "Master",
+      "1 Month Change_Foreign",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price Needed to Enter FTSE Universe",
+      "Master",
+      "Price Neeeded to Enter FTSE Universe",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "FTSE - Progress to FTSE Enter Universe",
+      "Master",
+      "Progress to FTSE Enter Universe",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price Needed to Enter FTSE Large Cap",
+      "Master",
+      "Price Needed to Enter FTSE Large Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "FTSE - Progress to Enter FTSE Large Cap",
+      "Master",
+      "Progress to Enter FTSE Large Cap",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price Needed to Enter FTSE Mid Cap",
+      "Master",
+      "Price Needed to Enter FTSE Mid Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "FTSE - Progress to Enter FTSE Mid Cap",
+      "Master",
+      "Progress to Enter FTSE Mid Cap",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "FTSE - Progress to Enter FTSE Small Cap",
+      "Master",
+      "Progress to Enter FTSE Small Cap",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price Needed to Enter FTSE Small Cap",
+      "Master",
+      "Price Needed to Enter FTSE Small Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price Needed to Exit FTSE Universe",
+      "Master",
+      "Price Needed to Exit FTSE Universe",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price / FTSE Universe Exit Ratio",
+      "Master",
+      "Price / FTSE Universe Exit Ratio",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price Needed to Downgrade to FTSE Mid Cap",
+      "Master",
+      "Price Needed to Downgrade to FTSE Mid Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price / FTSE Mid Cap Downgrade Ratio",
+      "Master",
+      "Price / FTSE Mid Cap Downgrade Ratio",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price Needed to Downgrade to FTSE Small Cap",
+      "Master",
+      "Price Needed to Downgrade to FTSE Small Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "FTSE - Price / FTSE Small Cap Downgrade Ratio",
+      "Master",
+      "Price / FTSE Small Cap Downgrade Ratio",
+      "SORT",
+      "0.000%",
+      "VALUE"
+    ],
+    [
+      "FTSE Liquidity Criteria",
+      "Master",
+      "FTSE Liquidity Criteria",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Afiliasi",
+      "Master",
+      "Afiliasi",
+      "FILTER",
+      null,
+      "LOGICAL"
+    ],
+    [
+      "1M Scripless Change",
+      "Scripless",
+      "Scripless Change",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "%1M Scripless Change",
+      "Scripless",
+      "%Scripless Change",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "1M Shareholder Change",
+      "Stockbit",
+      "Number of Shareholders (% changes 1M)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "3M Shareholder Change",
+      "Stockbit",
+      "Number of Shareholders (% changes 3M)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "6M Shareholder Change",
+      "Stockbit",
+      "Number of Shareholders (% of changes 6M)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "1Y Shareholder Change",
+      "Stockbit",
+      "Number of Shareholders (% of changes 1Y)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Daily Accum/Distrib",
+      "Stockbit",
+      "Bandar Accum/Dist",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Daily Net Foreign Buy/Sell",
+      "Stockbit",
+      "Net Foreign Buy / Sell",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Biweekly Net Foreign Buy/Sell",
+      "Stockbit",
+      "Net Foreign Buy / Sell MA10",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Monthly Net Foreign Buy/Sell",
+      "Stockbit",
+      "Net Foreign Buy / Sell MA20",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "3M Insider Buy/Sell",
+      "Stockbit",
+      "Net Insider Buy / Sell (3M) (%)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "6M Insider Buy/Sell",
+      "Stockbit",
+      "Net Insider Buy / Sell (6M) (%)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "1Y Insider Buy/Sell",
+      "Stockbit",
+      "Net Insider Buy / Sell (1Y) (%)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "1 Week Net Foreign Flow",
+      "Stockbit",
+      "1 Week Net Foreign Flow",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "3 Month Net Foreign Flow",
+      "Stockbit",
+      "3 Month Net Foreign Flow",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "6 Month Net Foreign Flow",
+      "Stockbit",
+      "6 Month Net Foreign Flow",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Average Dividend Yield (3 Year)",
+      "Stockbit",
+      "Average Dividend Yield (3 Year)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Average Dividend Yield (5 Year)",
+      "Stockbit",
+      "Average Dividend Yield (5 Year)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Dividend Payment Streak (Annual)",
+      "Stockbit",
+      "Dividend Payment Streak (Annual)",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Price (Stockbit)",
+      "Stockbit",
+      "Price",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "1 Day Price Returns (%)",
+      "Stockbit",
+      "1 Day Price Returns (%)",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Value",
+      "Stockbit",
+      "Value",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Volume",
+      "Stockbit",
+      "Volume",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "1 Year Net Foreign Flow",
+      "Stockbit",
+      "1 Year Net Foreign Flow",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Net Foreign Buy Streak",
+      "Stockbit",
+      "Net Foreign Buy Streak",
+      "SORT",
+      0,
+      "VALUE"
+    ],
+    [
+      "Net Foreign Sell Streak",
+      "Stockbit",
+      "Net Foreign Sell Streak",
+      "SORT",
+      0,
+      "VALUE"
+    ],
+    [
+      "Price PE 9",
+      "Stockbit",
+      "Price PE 9",
+      "SORT",
+      0,
+      "VALUE"
+    ],
+    [
+      "Price PBV 1",
+      "Stockbit",
+      "Price PBV 1",
+      "SORT",
+      0,
+      "VALUE"
+    ],
+    [
+      "PE 9 Upside",
+      "Stockbit",
+      "PE 9 Upside",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "PBV 1 Upside",
+      "Stockbit",
+      "PBV 1 Upside",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Open Price",
+      "Stockbit",
+      "Open Price",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "High Price",
+      "Stockbit",
+      "High Price",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Low Price",
+      "Stockbit",
+      "Low Price",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "1 Day Volume Change",
+      "Stockbit",
+      "1 Day Volume Change",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Volume MA 20",
+      "Stockbit",
+      "Volume MA 20",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Volume MA 50",
+      "Stockbit",
+      "Volume MA 50",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Volume MA 100",
+      "Stockbit",
+      "Volume MA 100",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Volume MA 200",
+      "Stockbit",
+      "Volume MA 200",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Value MA 20",
+      "Stockbit",
+      "Value MA 20",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Value MA 50",
+      "Stockbit",
+      "Value MA 50",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Value MA 100",
+      "Stockbit",
+      "Value MA 100",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Value MA 200",
+      "Stockbit",
+      "Value MA 200",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Frequency Analyzer",
+      "Stockbit",
+      "Frequency Analyzer",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Frequency Analyzer MA 50",
+      "Stockbit",
+      "Frequency Analyzer MA 50",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Frequency Spike",
+      "Stockbit",
+      "Frequency Spike",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Bandar Value",
+      "Stockbit",
+      "Bandar Value",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Previous Bandar Value",
+      "Stockbit",
+      "Previous Bandar Value",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Bandar Value MA 10",
+      "Stockbit",
+      "Bandar Value MA 10",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Bandar Value MA 20",
+      "Stockbit",
+      "Bandar Value MA 20",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Foreign Flow",
+      "Stockbit",
+      "Foreign Flow",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Foreign Flow MA 20",
+      "Stockbit",
+      "Foreign Flow MA 20",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Foreign Flow MA 50",
+      "Stockbit",
+      "Foreign Flow MA 50",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Current Share Outstanding",
+      "Stockbit",
+      "Current Share Outstanding",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Free Float",
+      "Stockbit",
+      "Free Float",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Number of Shareholders",
+      "Stockbit",
+      "Number of Shareholders",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Number of Shareholders (# of changes 1M)",
+      "Stockbit",
+      "Number of Shareholders (# of changes 1M)",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Number of Shareholders (# of changes 3M)",
+      "Stockbit",
+      "Number of Shareholders (# of changes 3M)",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Number of Shareholders (# of changes 6M)",
+      "Stockbit",
+      "Number of Shareholders (# of changes 6M)",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Number of Shareholders (# of changes 1Y)",
+      "Stockbit",
+      "Number of Shareholders (# of changes 1Y)",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Market Cap (Stockbit)",
+      "Stockbit",
+      "Market Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Enterprise Value",
+      "Stockbit",
+      "Enterprise Value",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Beta (3 Year)",
+      "Stockbit",
+      "Beta (3 Year)",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Current PE Ratio (TTM)",
+      "Stockbit",
+      "Current PE Ratio (TTM)",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Current Price to Book Value",
+      "Stockbit",
+      "Current Price to Book Value",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Current EPS (TTM)",
+      "Stockbit",
+      "Current EPS (TTM)",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Dividend Yield",
+      "Stockbit",
+      "Dividend Yield",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Dividend (TTM)",
+      "Stockbit",
+      "Dividend (TTM)",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Payout Ratio",
+      "Stockbit",
+      "Payout Ratio",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Average True Range 14",
+      "Stockbit",
+      "Average True Range 14",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Average Daily Range 14",
+      "Stockbit",
+      "Average Daily Range 14",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Average Directional Index 14",
+      "Stockbit",
+      "Average Directional Index 14",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Free Float Market Cap",
+      "Stockbit",
+      "Free Float Market Cap",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Dividend FY",
+      "Stockbit",
+      "Dividend FY",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "Dividend Yield FY",
+      "Stockbit",
+      "Dividend Yield FY",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "Dividend Payout Ratio FY",
+      "Stockbit",
+      "Dividend Payout Ratio FY",
+      "SORT",
+      "0.00%",
+      "VALUE"
+    ],
+    [
+      "ADTV 30",
+      "Stockbit",
+      "ADTV 30",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ],
+    [
+      "ADTV 90",
+      "Stockbit",
+      "ADTV 90",
+      "SORT",
+      "#,###",
+      "VALUE"
+    ]
+  ],
+  "modified": "2026-12-01T02:28:17Z"
+}
