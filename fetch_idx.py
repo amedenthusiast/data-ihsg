@@ -95,12 +95,14 @@ def solve_cloudflare(url):
         json={"cmd": "request.get", "url": url, "maxTimeout": 60000},
         timeout=65,
     ).json()
+    if res.get("status") != "ok":
+        raise RuntimeError(f"FlareSolverr error: {res.get('message')}")
     solution = res["solution"]
     for c in solution.get("cookies", []):
         SESSION.cookies.set(c["name"], c["value"], domain=c.get("domain", ".idx.co.id"))
     SESSION.headers["User-Agent"] = solution["userAgent"]
     return solution["response"].encode("utf-8")
-
+    
 def describe_error(error):
     if isinstance(error, HTTPStatusError) and error.code == 403 and error.headers:
         if error.headers.get("cf-mitigated", "").lower() == "challenge":
