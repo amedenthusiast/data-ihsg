@@ -1,0 +1,41 @@
+name: Publish Dashboard from Snapshot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: data-ihsg-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the validated data snapshot
+        uses: actions/checkout@v4
+        with:
+          ref: idx-data-snapshots
+          path: .pages-snapshot
+          persist-credentials: false
+
+      - name: Assemble dashboard from the validated snapshot
+        env:
+          ASSESSMENT_ENDPOINT: ${{ vars.ASSESSMENT_ENDPOINT }}
+        run: python3 scripts/assemble_pages.py
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - uses: actions/deploy-pages@v4
+        id: deployment
