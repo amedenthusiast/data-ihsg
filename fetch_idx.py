@@ -89,6 +89,17 @@ def request_headers(url):
         "Referer": f"{parsed.scheme}://{parsed.netloc}/id",
     }
 
+def solve_cloudflare(url):
+    res = requests.post(
+        "http://localhost:8191/v1",
+        json={"cmd": "request.get", "url": url, "maxTimeout": 60000},
+        timeout=65,
+    ).json()
+    solution = res["solution"]
+    for c in solution.get("cookies", []):
+        SESSION.cookies.set(c["name"], c["value"], domain=c.get("domain", ".idx.co.id"))
+    SESSION.headers["User-Agent"] = solution["userAgent"]
+    return solution["response"].encode("utf-8")
 
 def describe_error(error):
     if isinstance(error, HTTPStatusError) and error.code == 403 and error.headers:
@@ -106,6 +117,8 @@ def get(url):
             response = SESSION.get(url, headers=request_headers(url), timeout=25, allow_redirects=True)
             if origin(response.url) != expected_host:
                 raise ValueError("Report redirected outside the publisher")
+            if response.status_code == 403 and response.headers.get("cf-mitigated", "").lower() == "challenge":
+                return solve_cloudflare(url)
             if response.status_code >= 400:
                 raise HTTPStatusError(response.status_code, url, response.headers)
             data = response.content
