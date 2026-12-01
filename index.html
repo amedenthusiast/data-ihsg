@@ -687,8 +687,27 @@ function ownership(source, code = "") {
   return panel("Shareholders "+(source==="own5"?"≥5%":"≥1%")+(selectedCode?" · "+escape(selectedCode):""),source,
     caption+filters+summary+ownershipModule("Shareholder Details",options+paging+grid));
 }
-const balanceLabels = ["Local","Foreign"].flatMap(origin=>"CP PF IB ID MF OT SC FD IS".split(" ").map(group=>origin+" "+group));
-const balanceColors=["#00468B","#ED0000","#42B540","#0099B4","#925E9F","#FDAF91","#AD002A","#ADB6B6","#1B1919"];
+const investorCategories = {
+  IS: ["Insurance (IS)", "#5970fc"],
+  CP: ["Corporate (CP)", "#e85f3e"],
+  PF: ["Pension funds (PF)", "#01cb97"],
+  IB: ["Bank (IB)", "#ac67f8"],
+  ID: ["Individual (ID)", "#ffa45a"],
+  MF: ["Mutual funds (MF)", "#25c5e0"],
+  SC: ["Securities (SC)", "#ff6793"],
+  FD: ["Foundation (FD)", "#bae78c"],
+  OT: ["Other (OT)", "#fb95fd"],
+};
+const investorTypeLabel=code=>investorCategories[code]?.[0]??code;
+
+// KSEI supplies both origin blocks in this category order.
+const kseiCategories=["CP","PF","IB","ID","MF","OT","SC","FD","IS"];
+const balanceLegend=["Local","Foreign"].flatMap(origin=>kseiCategories.map(code=>{
+  const color=investorCategories[code][1];
+  const foreign=origin==="Foreign";
+  return [origin+" "+code,foreign?`color-mix(in srgb, ${color} 65%, white)`:color,foreign];
+}));
+const balanceLabels=balanceLegend.map(([label])=>label);
 let balanceByTicker={}, investorByTicker={};
 function balanceRows(code) {
   return (balanceByTicker[code]||[]).map(([date,raw])=>{
@@ -699,7 +718,7 @@ function balanceRows(code) {
 function balances(stock) {
   const rows=balanceRows(stock.code);
   return panel("Balance Position · %",null,rows.length?
-    plotFrame(rows,balanceLabels.map((label,i)=>[label,balanceColors[i%balanceColors.length],i>=balanceColors.length]),"stack","%",100):
+    plotFrame(rows,balanceLegend,"stack","%",100):
     '<p class="empty">No data available for this ticker.</p>');
 }
 function investorRows(code) {
@@ -873,7 +892,8 @@ function typeDetail(code) {
   const types=summaries[code]?.types;
   if(!types)return panel("Ownership by Investor Type",null,"No data available for this stock.");
   const previous=previousInvestorTypes[code];
-  const labels=Object.keys(types.DOMESTIC);
+  const labels=[...new Set([...Object.keys(investorCategories),...Object.keys(types.DOMESTIC)])]
+    .filter(label=>Object.hasOwn(types.DOMESTIC,label));
   const flatten=(groups,label)=>[...(groups.DOMESTIC[label]||[null,null]),...(groups.FOREIGN[label]||[null,null])];
   const rows=labels.map(label=>[label,flatten(types,label),previous?flatten(previous,label):[]]);
   const sum=(positions,indices)=>positions.reduce((total,values)=>total+indices.reduce((n,i)=>n+(values[i]||0),0),0);
@@ -902,14 +922,14 @@ function typeDetail(code) {
   const previousDate=previousInvestorTypePeriod?dateLabel(previousInvestorTypePeriod):"";
   const composition=visible.map(([label,current])=>{
     const values=[filteredSum(current,indices.filter(i=>i<2)),filteredSum(current,indices.filter(i=>i>=2))];
-    return [label,...values.map(value=>position(value)??0),values.map((value,i)=>[currentDate,(i===0?"Local":"Foreign")+" · "+label,pct(share(value)),exactShares(value)])];
+    return [investorTypeLabel(label),...values.map(value=>position(value)??0),values.map((value,i)=>[currentDate,(i===0?"Local":"Foreign")+" · "+investorTypeLabel(label),pct(share(value)),exactShares(value)])];
   });
   const movement=visible.flatMap(([label,current,prior])=>[["Local",local],["Foreign",foreign]].flatMap(([origin,bucket])=>{
     const selected=bucket.filter(i=>indices.includes(i));
     if(!previous||!selected.length||selected.some(i=>!Number.isFinite(prior[i])))return [];
     const before=filteredSum(prior,selected),after=filteredSum(current,selected);
     const delta=change(before,after);
-    return [[origin+" · "+label,delta,null,[currentDate+" vs "+previousDate,origin+" · "+label,
+    return [[origin+" · "+investorTypeLabel(label),delta,null,[currentDate+" vs "+previousDate,origin+" · "+investorTypeLabel(label),
       "Current: "+pct(share(after))+" · "+exactShares(after),"Previous: "+pct(priorTotal?100*before/priorTotal:null)+" · "+exactShares(before),
       "Change: "+signedValue(delta,formatter)]]];
   }));
@@ -917,19 +937,19 @@ function typeDetail(code) {
   const id="investor-types",sort=tableSorts.get(id);
   const tableRows=visible.map(([label,current,prior])=>({label,current,prior,deltas:current.map((value,i)=>change(prior[i],value))}));
   if(sort){
-    const values=row=>[row.label,...indices.flatMap(i=>[row.current[i],row.deltas[i]])];
+    const values=row=>[investorTypeLabel(row.label),...indices.flatMap(i=>[row.current[i],row.deltas[i]])];
     const index=headers.indexOf(sort.key);
     tableRows.sort((a,b)=>compare(values(a)[index],values(b)[index],sort.order));
   }
   const maximum=Math.max(0,...tableRows.flatMap(row=>indices.map(i=>Math.abs(row.deltas[i]??0))));
   const grid=table(headers.map(escape),tableRows.map(({label,current,prior,deltas})=>[
-    escape(label),...indices.flatMap(i=>[view.typeDisplay==="pct"?pct(share(current[i])):integer(current[i]),
+    escape(investorTypeLabel(label)),...indices.flatMap(i=>[view.typeDisplay==="pct"?pct(share(current[i])):integer(current[i]),
       Number.isFinite(deltas[i])?`<span title="Previous: ${integer(prior[i])} shares">${heatValue(deltas[i],signedValue(deltas[i],formatter),maximum)}</span>`:"—"])
   ]),id,headers);
   const controls=`<div class="controls">
     ${select("typeOrigin",{"":"All origins",Local:"Local",Foreign:"Foreign"},view.typeOrigin,"Investor origin")}
     ${select("typeBucket",{"":"All thresholds","0":"<5%","1":"≥5%"},view.typeBucket,"Ownership threshold")}
-    ${select("typeCategory",{"":"All types",...Object.fromEntries(labels.map(label=>[label,label]))},view.typeCategory,"Investor type")}</div>`;
+    ${select("typeCategory",{"":"All types",...Object.fromEntries(labels.map(label=>[label,investorTypeLabel(label)]))},view.typeCategory,"Investor type")}</div>`;
   return panel("Ownership by Investor Type · IDX",null,context+controls+cards+
     `<div class="ownership-grid">${ownershipModule("Current Ownership",composition.length?ownershipMix(composition,positionFormat):'<p class="empty">No holdings for this selection.</p>',
       select("typeDisplay",{shares:"Shares",pct:"Ownership (%)"},view.typeDisplay,"Current ownership units"))}
