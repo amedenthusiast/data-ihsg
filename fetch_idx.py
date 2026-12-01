@@ -66,13 +66,35 @@ def retry_after(value):
             return 0
 
 
+def request_headers(url):
+    path = urlsplit(url).path.lower()
+    content_types = {
+        ".pdf": "application/pdf, application/octet-stream;q=0.9",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/octet-stream;q=0.9",
+        ".zip": "application/zip, application/octet-stream;q=0.9",
+    }
+    suffix = Path(path).suffix
+    return {
+        "User-Agent": "Data-IHSG/1.0 (+https://github.com/amedenthusiast/data-ihsg)",
+        "Accept": content_types.get(suffix, "text/html, application/xhtml+xml;q=0.9"),
+        "Accept-Language": "id-ID, id;q=0.9, en;q=0.8",
+    }
+
+
+def describe_error(error):
+    if isinstance(error, HTTPError) and error.code == 403 and error.headers:
+        if error.headers.get("cf-mitigated", "").lower() == "challenge":
+            return "HTTP 403 Forbidden (Cloudflare challenge)"
+    return str(error)
+
+
 def get(url):
     origin(url)
     opener = build_opener(PublicRedirects())
     for attempt in range(3):
         delay = 2 ** attempt
         try:
-            request = Request(url, headers={"User-Agent": "Data-IHSG/1.0"})
+            request = Request(url, headers=request_headers(url))
             with opener.open(request, timeout=25) as response:
                 data = response.read(MAX_BYTES + 1)
             if len(data) > MAX_BYTES:
@@ -195,7 +217,7 @@ def main():
             links = list(report_links(get(url), url))
         except (OSError, ValueError) as exc:
             for family in families:
-                status[family]["errors"].append(str(exc))
+                status[family]["errors"].append(describe_error(exc))
             continue
         for family, filename, link in links:
             if family in families:
@@ -215,7 +237,7 @@ def main():
                 if filename:
                     info["downloads"].append(filename)
             except (OSError, ValueError, RuntimeError, KeyError, BadZipFile, IndexError) as exc:
-                info["errors"].append(f"{name}: {exc}")
+                info["errors"].append(f"{name}: {describe_error(exc)}")
                 if isinstance(exc, HTTPError) and exc.code in {401, 403, 429}:
                     break
         info["state"] = "partial" if links and info["errors"] else "ok" if links else "unavailable" if info["errors"] else "missing"
