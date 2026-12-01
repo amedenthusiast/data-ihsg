@@ -203,7 +203,13 @@ def main():
 
     for family, links in candidates.items():
         info = status[family]
-        for name, url in sorted(links.items(), reverse=True)[:KEEP[family]]:
+        if family == "types":
+            # Choose two different reporting months, even when IDX posts a revision.
+            latest_by_month = {name[5:12]: (name, url) for name, url in sorted(links.items())}
+            ordered = [latest_by_month[month] for month in sorted(latest_by_month, reverse=True)]
+        else:
+            ordered = sorted(links.items(), reverse=True)
+        for name, url in ordered[:KEEP[family]]:
             try:
                 filename = save_report(family, name, url, args.folder)
                 if filename:

@@ -641,6 +641,7 @@ function stockPage() {
   return head+body;
 }
 let summaries={};
+let investorTypePeriod="", previousInvestorTypePeriod="", previousInvestorTypes={};
 let stockTickers=new Set();
 function stockSummary(stock) {
   const row=summaries[stock.code];
@@ -661,10 +662,32 @@ function stockSummary(stock) {
 function typeDetail(code) {
   const types=summaries[code]?.types;
   if(!types)return panel("Ownership by Investor Type",null,"No data available for this stock.");
-  const rows=Object.entries(types.DOMESTIC).map(([label,local])=>
-    [escape(label),...local.map(integer),...types.FOREIGN[label].map(integer)]);
-  return panel("Ownership by Investor Type · IDX",null,
-    table(["Investor type","Local <5%","Local ≥5%","Foreign <5%","Foreign ≥5%"].map(escape),rows,"investor-types"));
+  const previous=previousInvestorTypes[code];
+  const categories=["Local <5%","Local ≥5%","Foreign <5%","Foreign ≥5%"];
+  const headers=["Investor type",...categories.flatMap(label=>[label,label+" 1M Δ"])];
+  const flatten=(groups,label)=>[...groups.DOMESTIC[label],...groups.FOREIGN[label]];
+  const rows=Object.keys(types.DOMESTIC).map(label=>{
+    const current=flatten(types,label);
+    const prior=previous?flatten(previous,label):[];
+    const deltas=current.map((value,i)=>Number.isFinite(prior[i])?value-prior[i]:null);
+    return {label,current,prior,deltas};
+  });
+  const id="investor-types", sort=tableSorts.get(id);
+  if(sort){
+    const values=({label,current,deltas})=>[label,...current.flatMap((number,i)=>[number,deltas[i]])];
+    const index=headers.indexOf(sort.key);
+    rows.sort((a,b)=>compare(values(a)[index],values(b)[index],sort.order));
+  }
+  const periods=investorTypePeriod?`<p class="stamp">Current report: ${escape(dateLabel(investorTypePeriod))}${previousInvestorTypePeriod?
+    " · Previous report: "+escape(dateLabel(previousInvestorTypePeriod)):""}</p>`:"";
+  const note=previous?"1M Δ is the change in number of shares.":"Previous-month data is unavailable for this ticker.";
+  return panel("Ownership by Investor Type · IDX",null,periods+
+    `<p class="stamp">${note}</p>`+table(headers.map(escape),rows.map(({label,current,prior,deltas})=>[
+      escape(label),...current.flatMap((value,i)=>{
+        const delta=deltas[i];
+        return [integer(value),delta===null?"—":`<span class="${delta===0?"":tone(delta)}" title="Previous: ${integer(prior[i])} shares">${delta>0?"+":""}${integer(delta)}</span>`];
+      })
+    ]),id,headers));
 }
 function render(focusField) {
   document.querySelector("#ai-fab").hidden = !["screen","detail"].includes(view.page);
@@ -761,7 +784,7 @@ function stockAssessment(code) {
   return {
     summary:{source:sources.screen,name:stock.name,values:Object.fromEntries(Object.entries(summary).filter(([key])=>key!=="types")),
       units:"Porsi kepemilikan pada ringkasan berskala 0–1. Perubahan porsi asing dalam poin persentase."},
-    ownershipByInvestorType:{source:sources.screen,units:"Lembar saham tanpa warkat; setiap pasangan berisi <5% dan ≥5% menurut kategori laporan IDX.",values:summary.types},
+    ownershipByInvestorType:{source:sources.screen,units:"Lembar saham tanpa warkat; setiap pasangan berisi <5% dan ≥5% menurut kategori laporan IDX.",values:summary.types,period:investorTypePeriod,previousPeriod:previousInvestorTypePeriod,previousValues:previousInvestorTypes[code]},
     balancePosition:{source:sources.balance, categories:balanceLabels,
       columns:["date","sharesByCategory","percentageByCategory"],
       changeColumns:["category","changeShares","changePP"],
@@ -1100,6 +1123,9 @@ async function loadDashboard() {
     balanceByTicker=detailsData.balance || {};
     investorByTicker=detailsData.investor || {};
     summaries=summaryData.stocks||{};
+    investorTypePeriod=summaryData.period||"";
+    previousInvestorTypePeriod=summaryData.previousTypePeriod||"";
+    previousInvestorTypes=summaryData.previousTypes||{};
     stockTickers=new Set([...customRows.map(({code})=>code),...Object.keys(summaries),
       ...Object.keys(balanceByTicker),...Object.keys(investorByTicker),...owners.own5.map(row=>row[0]),...owners.own1.map(row=>row[0])]);
     for (const [key,source] of Object.entries(data.sources)) {

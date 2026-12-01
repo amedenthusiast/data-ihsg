@@ -94,7 +94,8 @@ jobs:
           python workbook_screener.py extract "$RUNNER_TEMP/Data-IHSG.xlsx" "$RUNNER_TEMP/workbook-criteria.json" --modified "$modified"
       - name: Build dashboard and report source periods
         run: |
-          python build_data.py "$INPUT_FOLDER" site/dashboard.json.gz site/summary.json.gz
+          python build_data.py "$INPUT_FOLDER" site/dashboard.json.gz site/summary.json.gz \
+            --type-baseline snapshots/investor-type-baseline.json.gz
           python - <<'PY'
           import json
           from pathlib import Path

@@ -159,7 +159,12 @@ def investor_type(path):
 def monthly(root, suffix, read):
     paths = {p.name: p for p in files(root, f"peng-????-??-*-{suffix}.xlsx")}
     reports = {}
-    for name, path in sorted(paths.items())[-2:]:
+    if suffix == "tipe":
+        paths = {name[5:12]: (name, path) for name, path in sorted(paths.items())}
+        latest = [paths[month] for month in sorted(paths)[-2:]]
+    else:
+        latest = sorted(paths.items())[-2:]
+    for name, path in latest:
         period, rows = read(path)
         if period[:7] != name[5:12]:
             raise ValueError(f"Reporting month disagrees with filename: {name}")
@@ -213,7 +218,23 @@ def store_snapshot(path, data):
         temporary.replace(path)
 
 
-def build(folder, dashboard, summaries):
+def preceding_month(period):
+    year, month = map(int, period[:7].split("-"))
+    return f"{year if month > 1 else year - 1:04}-{month - 1 or 12:02}"
+
+
+def attach_type_history(summary, candidates):
+    current = summary.get("period")
+    if not current:
+        return
+    target = preceding_month(current)
+    matches = [(date, records) for date, records in candidates if date and date[:7] == target and records]
+    if matches:
+        date, records = max(reversed(matches), key=lambda candidate: candidate[0])
+        summary.update(previousTypePeriod=date, previousTypes=records)
+
+
+def build(folder, dashboard, summaries, type_baseline=None):
     payload = load_snapshot(dashboard, {"sources": {}})
     summary = load_snapshot(summaries, {"stocks": {}})
     reports = files(folder, "peng-????-??-??-*-lima-persen.xlsx")
@@ -228,9 +249,17 @@ def build(folder, dashboard, summaries):
         (before, older), (after, newer) = reports
         update(payload, "own1", ownership_changes(older, newer), [before, after])
     reports = monthly(folder, "tipe", investor_type)
+    candidates = []
+    if type_baseline and type_baseline.is_file():
+        baseline = load_snapshot(type_baseline, {})
+        candidates.append((baseline.get("period"), baseline.get("types")))
+    candidates.append((summary.get("previousTypePeriod"), summary.get("previousTypes")))
+    candidates.append((summary.get("period"), {code: value["types"] for code, value in
+                       summary["stocks"].items() if "types" in value}))
+    candidates.extend((date, {code: value["types"] for code, value in values.items()}) for date, values in reports)
     if reports:
         period, records = reports[-1]
-        earlier = reports[0][1] if len(reports) == 2 else {}
+        earlier = reports[0][1] if len(reports) == 2 and reports[0][0][:7] == preceding_month(period) else {}
         if fresh(payload, "screen", [period]):
             names = {row["code"]: row["name"] for row in payload.get("screen", [])}
             names.update(issuer_names(folder))
@@ -253,6 +282,7 @@ def build(folder, dashboard, summaries):
             payload["screenerPeriods"] = {"IDX · Tipe Investor": period}
             update(payload, "screen", screen, [period])
             summary = {"period": period, "stocks": stocks}
+    attach_type_history(summary, candidates)
     store_snapshot(dashboard, payload)
     store_snapshot(summaries, summary)
     print({key: len(payload.get(key, [])) for key in ("own5", "own1", "screen")})
@@ -263,8 +293,9 @@ def main():
     parser.add_argument("folder", type=Path)
     parser.add_argument("dashboard", type=Path)
     parser.add_argument("summaries", type=Path)
+    parser.add_argument("--type-baseline", type=Path)
     args = parser.parse_args()
-    build(args.folder, args.dashboard, args.summaries)
+    build(args.folder, args.dashboard, args.summaries, args.type_baseline)
 
 
 if __name__ == "__main__":
