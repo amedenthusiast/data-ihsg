@@ -1,18 +1,21 @@
-"""Download public report links from IDX and KSEI using ordinary HTTPS."""
+"""Download public report links from IDX and KSEI using browser impersonation."""
 import argparse
 import html
 import io
 import json
+import os
+import random
 import re
 import time
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 from zoneinfo import ZoneInfo
+
+from curl_cffi import requests
+from curl_cffi.requests import RequestsError
 
 from build_data import investor_type, ownership1, ownership5
 from detail_data import classification_report
@@ -36,6 +39,18 @@ REPORTS = {
 }
 KEEP = {"own5": 1, "own1": 2, "types": 2, "investor": 2, "market": 10, "balance": 12}
 
+# Session persisten dengan impersonasi TLS & header Chrome asli
+SESSION = requests.Session(impersonate="chrome")
+if os.environ.get("PROXY_URL"):
+    SESSION.proxies = {"http": os.environ["PROXY_URL"], "https": os.environ["PROXY_URL"]}
+
+
+class HTTPStatusError(Exception):
+    def __init__(self, code, url, headers=None):
+        self.code = code
+        self.headers = headers or {}
+        super().__init__(f"HTTP {code}: {url}")
+
 
 def origin(url):
     parsed = urlsplit(url)
@@ -45,13 +60,6 @@ def origin(url):
     if host not in {"idx.co.id", "ksei.co.id"}:
         raise ValueError("Expected an IDX or KSEI URL")
     return host
-
-
-class PublicRedirects(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if origin(req.full_url) != origin(newurl):
-            raise ValueError("Report redirected outside the publisher")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def retry_after(value):
@@ -67,7 +75,8 @@ def retry_after(value):
 
 
 def request_headers(url):
-    path = urlsplit(url).path.lower()
+    parsed = urlsplit(url)
+    path = parsed.path.lower()
     content_types = {
         ".pdf": "application/pdf, application/octet-stream;q=0.9",
         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/octet-stream;q=0.9",
@@ -75,38 +84,41 @@ def request_headers(url):
     }
     suffix = Path(path).suffix
     return {
-        "User-Agent": "Data-IHSG/1.0 (+https://github.com/amedenthusiast/data-ihsg)",
         "Accept": content_types.get(suffix, "text/html, application/xhtml+xml;q=0.9"),
         "Accept-Language": "id-ID, id;q=0.9, en;q=0.8",
+        "Referer": f"{parsed.scheme}://{parsed.netloc}/id",
     }
 
 
 def describe_error(error):
-    if isinstance(error, HTTPError) and error.code == 403 and error.headers:
+    if isinstance(error, HTTPStatusError) and error.code == 403 and error.headers:
         if error.headers.get("cf-mitigated", "").lower() == "challenge":
             return "HTTP 403 Forbidden (Cloudflare challenge)"
     return str(error)
 
 
 def get(url):
-    origin(url)
-    opener = build_opener(PublicRedirects())
+    expected_host = origin(url)
     for attempt in range(3):
+        time.sleep(random.uniform(1.0, 2.5))
         delay = 2 ** attempt
         try:
-            request = Request(url, headers=request_headers(url))
-            with opener.open(request, timeout=25) as response:
-                data = response.read(MAX_BYTES + 1)
+            response = SESSION.get(url, headers=request_headers(url), timeout=25, allow_redirects=True)
+            if origin(response.url) != expected_host:
+                raise ValueError("Report redirected outside the publisher")
+            if response.status_code >= 400:
+                raise HTTPStatusError(response.status_code, url, response.headers)
+            data = response.content
             if len(data) > MAX_BYTES:
                 raise ValueError("Response exceeds size limit")
             return data
-        except HTTPError as exc:
+        except HTTPStatusError as exc:
             if exc.code not in RETRY_CODES or attempt == 2:
                 raise
             delay = max(delay, retry_after(exc.headers.get("Retry-After")))
             if delay > 30:
                 raise
-        except (URLError, TimeoutError, ConnectionError):
+        except (RequestsError, TimeoutError, ConnectionError):
             if attempt == 2:
                 raise
         time.sleep(delay)
@@ -167,7 +179,6 @@ def save_report(family, name, url, folder):
             raise ValueError("Expected a PDF report")
     else:
         validate_workbook(data)
-    # Validate using the final basename, which is part of the publication date check.
     candidate_dir = folder / ".incoming"
     candidate_dir.mkdir(exist_ok=True)
     temporary = candidate_dir / filename
@@ -215,7 +226,7 @@ def main():
     for url, families in pages:
         try:
             links = list(report_links(get(url), url))
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, HTTPStatusError, RequestsError) as exc:
             for family in families:
                 status[family]["errors"].append(describe_error(exc))
             continue
@@ -226,7 +237,6 @@ def main():
     for family, links in candidates.items():
         info = status[family]
         if family == "types":
-            # Choose two different reporting months, even when IDX posts a revision.
             latest_by_month = {name[5:12]: (name, url) for name, url in sorted(links.items())}
             ordered = [latest_by_month[month] for month in sorted(latest_by_month, reverse=True)]
         else:
@@ -236,9 +246,9 @@ def main():
                 filename = save_report(family, name, url, args.folder)
                 if filename:
                     info["downloads"].append(filename)
-            except (OSError, ValueError, RuntimeError, KeyError, BadZipFile, IndexError) as exc:
+            except (OSError, ValueError, RuntimeError, KeyError, BadZipFile, IndexError, HTTPStatusError, RequestsError) as exc:
                 info["errors"].append(f"{name}: {describe_error(exc)}")
-                if isinstance(exc, HTTPError) and exc.code in {401, 403, 429}:
+                if isinstance(exc, HTTPStatusError) and exc.code in {401, 403, 429}:
                     break
         info["state"] = "partial" if links and info["errors"] else "ok" if links else "unavailable" if info["errors"] else "missing"
         print(f"{family}: {info['state']} ({len(info['downloads'])} downloaded)")
