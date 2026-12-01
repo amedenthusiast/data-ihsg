@@ -1,14 +1,13 @@
-"""Create dashboard snapshots from the Trading/Data exports."""
+"""Build dashboard and Stock Detail snapshots from official exchange reports."""
 import argparse
-import csv
 import gzip
 import json
+import math
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 from openpyxl import load_workbook
-
 
 def number(value):
     if value is None or isinstance(value, bool):
@@ -46,6 +45,7 @@ def publish(payload, key, rows, periods):
 
 def ownership5(path):
     records = []
+    dates = []
     for row in read_xlsx(path):
         if len(row) < 17:
             continue
@@ -62,248 +62,211 @@ def ownership5(path):
         record = [code, str(name).strip(), origin, "—", after, before, status, number(row[15]), number(row[12])]
         if row[0] is not None:
             records.append(record)
-    if not records:
+    if not records or len(dates) != 2 or dates[0] >= dates[1]:
         raise ValueError(f"No 5% records in {path.name}")
     return records, dates
 
 
+
+TICKER = re.compile(r"[A-Z0-9]{4}")
+CATEGORIES = "CP PF IB ID MF OT SC FD IS".split()
+SCREENER_FIELDS = [
+    ("Saham tercatat", "shares", "#,###"),
+    ("Saham tanpa warkat", "scripless", "#,###"),
+    ("Porsi tanpa warkat", "scriplessPct", "0.00%"),
+    ("Asing ≥5% (scripless)", "foreignLarge", "0.00%"),
+    ("Lokal ≥5% (scripless)", "localLarge", "0.00%"),
+    ("Individu (scripless)", "retail", "0.00%"),
+    ("Porsi asing (scripless)", "foreignPct", "0.00%"),
+    ("Porsi lokal (scripless)", "localPct", "0.00%"),
+    ("Δ porsi asing (pp)", "foreignChangePP", "0.00"),
+]
+
+
 def ownership1(path):
     groups = {}
+    columns = {}
     for row in read_xlsx(path):
-        if len(row) < 13 or not isinstance(row[0], datetime) or not row[1] or not row[3]:
+        if row[0] == "DATE":
+            columns = {label: idx for idx, label in enumerate(row) if label}
             continue
-        code, name, kind, origin = row[1], str(row[3]).strip(), row[4] or "—", row[6]
-        percentage, quantity = number(row[12]), number(row[11])
-        key = (code, " ".join(name.casefold().split()), origin)
-        records = groups.setdefault(date_label(row[0]), {})
-        if key in records:
-            prior = records[key]
-            if prior[2] != kind:
-                key = (code,key[1]+" ["+str(kind)+"]",origin)
-            else:
-                percentage = sum(v for v in (prior[3],percentage) if v is not None)
-                quantity = sum(v for v in (prior[4],quantity) if v is not None)
-        records[key] = (name, {"L": "Lokal", "F": "Asing"}.get(origin, "—"), kind, percentage, quantity)
+        if not columns or not isinstance(row[0], datetime):
+            continue
+        code = str(row[columns["SHARE_CODE"]]).strip()
+        name = str(row[columns["INVESTOR_NAME"]] or "").strip()
+        if not TICKER.fullmatch(code) or not name:
+            continue
+        kind_col = "INVESTOR_CLASSIFICATION" if "INVESTOR_CLASSIFICATION" in columns else "INVESTOR_TYPE"
+        kind = row[columns[kind_col]] or "—"
+        home = str(row[columns["LOCAL_FOREIGN"]] or "").strip().upper()
+        home = {"L": "Lokal", "F": "Asing", "A": "Asing"}.get(home, "—")
+        percent = number(row[columns["PERCENTAGE"]])
+        quantity = number(row[columns["TOTAL_HOLDING_SHARES"]])
+        if percent is None or not 0 <= percent <= 100 or quantity is None or quantity < 0:
+            continue
+        identity = (code, " ".join(name.casefold().split()), home)
+        day = date_label(row[0])
+        records = groups.setdefault(day, {})
+        previous = records.get(identity)
+        if previous:
+            name, home, kind = previous[:3] if previous[4] >= quantity else (name, home, kind)
+            percent += previous[3]
+            quantity += previous[4]
+        records[identity] = (name, home, kind, percent, quantity)
     if len(groups) != 1:
         raise ValueError(f"Expected one reporting period in {path.name}")
     return next(iter(groups.items()))
 
 
-def index_history(root, previous):
-    results = {row["date"]: row for row in previous}
-    for path in files(root, "IHSG_Trading_Data_*.tsv"):
-        with path.open(encoding="utf-8-sig", newline="") as source:
-            for row in csv.DictReader(source, delimiter="\t"):
-                date = row["Date"]
-                datetime.strptime(date, "%Y-%m-%d")
-                price, flow = number(row["Close"]), number(row["Net Foreign Buy/Sell"])
-                if price is not None and price > 0 and flow is not None:
-                    results[date] = {"date": date, "price": price, "flow": flow / 1e12}
-    return sorted(results.values(), key=lambda row: row["date"])
-
-
-def balance_snapshots(root):
-    result = {}
-    for path in files(root,"Balancepos????????.txt")[-12:]:
-        period = datetime.strptime(path.stem[-8:],"%Y%m%d").date().isoformat()
-        with path.open(encoding="utf-8-sig", errors="replace", newline="") as source:
-            for row in csv.reader(source,delimiter="|"):
-                if len(row)<25 or row[2].strip().upper() not in {"EQUITY","ORDI","SHARE","S"}:
-                    continue
-                code = row[1].strip()
-                if not re.fullmatch(r"[A-Z0-9]{4}",code):
-                    continue
-                values = [number(row[i]) or 0 for i in (9,6,14,24,19)]
-                result.setdefault(code,[]).append([period,[values[0],values[1],values[2]-values[0]-values[1],values[3]-values[4],values[4],0]])
-    return result
-
-
-def investor_snapshots(root):
-    paths = files(root,"peng-????-??-*-klasifikasi.xlsx")
-    if len(paths)<2:
-        return {}, []
-    snapshots = []
-    for path in paths[-2:]:
-        result = {}
-        columns = []
-        periods = set()
-        for row in read_xlsx(path):
-            if len(row)>2 and row[0]=="DATE" and row[1]=="SHARE_CODE":
-                columns = [(i,str(label)) for i,label in enumerate(row)
-                           if str(label).lower().startswith(("local_","foreign_"))]
-            if not columns or not isinstance(row[0],datetime) or not row[1]:
-                continue
-            periods.add(date_label(row[0]))
-            values = {name:number(row[i]) or 0 for i,name in columns}
-            total = sum(values.values())
-            if total>0:
-                result[row[1]] = {name:round(100*value/total,6) for name,value in values.items() if value}
-        if len(periods)!=1 or not result:
-            raise ValueError(f"Unexpected classification format in {path.name}")
-        snapshots.append((periods.pop(),result))
-    (start,old),(end,new) = sorted(snapshots,key=lambda pair:pair[0])
-    return {
-        code:[[key,old[code].get(key,0),new[code].get(key,0)]
-              for key in sorted(old[code].keys()|new[code].keys())]
-        for code in old.keys() & new.keys()
-    },[start,end]
-
-
-def screener_seed(path):
-    workbook = load_workbook(path, read_only=True, data_only=True, keep_links=False)
-    try:
-        screener = workbook["Screener"]
-        catalogue = [list(row) for row in screener.iter_rows(min_row=4, max_row=136, min_col=2, max_col=7, values_only=True) if all(row[:3])]
-        canonical_ftse = {
-            "Price Neeeded to Enter FTSE Universe": "FTSE - Price Needed to Enter FTSE Universe",
-            "Price / FTSE Universe Exit Ratio": "FTSE - Price / FTSE Universe Exit Ratio",
-            "Progress to Enter FTSE Large Cap": "FTSE - Progress to Enter FTSE Large Cap",
-            "Price Needed to Enter FTSE Large Cap": "FTSE - Price Needed to Enter FTSE Large Cap",
-            "Price Needed to Downgrade to FTSE Mid Cap": "Price Needed to Downgrade to FTSE Mid Cap",
-            "Price / FTSE Mid Cap Downgrade Ratio": "Price / FTSE Mid Cap Downgrade Ratio",
+def investor_type(path):
+    period = set()
+    rows = {}
+    layout = {}
+    for row in read_xlsx(path):
+        if row[0] == "DATE" and row[1] == "STOCK_CODE":
+            layout = {label: row.index(label) for label in ("NUMBER_OF_SHARES", "TOTAL SCRIPLESS", "DOMESTIC", "FOREIGN")}
+            continue
+        if not layout or not isinstance(row[0], datetime) or not TICKER.fullmatch(str(row[1])):
+            continue
+        groups = {}
+        for home in ("DOMESTIC", "FOREIGN"):
+            offset = layout[home]
+            values = [number(value) for value in row[offset:offset + 18]]
+            if len(values) != 18 or any(value is None or not math.isfinite(value) or value < 0 for value in values):
+                raise ValueError(f"Invalid investor-type counts in {path.name}")
+            groups[home] = dict(zip("CP FD IB ID IS MF OT PF SC".split(), zip(values[::2], values[1::2])))
+        shares = number(row[layout["NUMBER_OF_SHARES"]])
+        scripless = number(row[layout["TOTAL SCRIPLESS"]])
+        local, foreign = (sum(sum(pair) for pair in groups[home].values()) for home in groups)
+        if not shares or not scripless or not all(math.isfinite(value) for value in (shares, scripless)):
+            continue
+        if scripless != local + foreign or not 0 < scripless <= shares:
+            continue
+        period.add(date_label(row[0]))
+        rows[row[1]] = {
+            "shares": shares, "scripless": scripless, "scriplessPct": scripless / shares,
+            "localLarge": sum(pair[1] for pair in groups["DOMESTIC"].values()) / scripless,
+            "foreignLarge": sum(pair[1] for pair in groups["FOREIGN"].values()) / scripless,
+            "retail": (sum(groups["DOMESTIC"]["ID"]) + sum(groups["FOREIGN"]["ID"])) / scripless,
+            "localPct": local / scripless, "foreignPct": foreign / scripless,
+            "types": groups,
         }
-        for entry in catalogue:
-            name,dataset,column=entry[:3]
-            if dataset=="Master" and column in canonical_ftse:
-                entry[0]=canonical_ftse[column]
-            if dataset=="Stockbit" and name in {"Price","Market Cap"}:
-                entry[0]=name+" (Stockbit)"
-        existing={entry[2] for entry in catalogue if entry[1]=="Master"}
-        for column in canonical_ftse.keys()-existing:
-            shape="0.00%" if "Ratio" in column or column.startswith("Progress") else "#,###"
-            catalogue.append([canonical_ftse[column],"Master",column,"SORT",shape,"VALUE"])
-        if len({entry[0].casefold() for entry in catalogue})!=len(catalogue):
-            raise ValueError("Duplicate labels in Screener catalogue")
-        sheets = {"Master":"Master", "Balance_Analysis":"Balance Analysis",
-                  "Investor_Type_Analysis":"Investor Type Analysis", "Scripless":"Scripless", "Stockbit":"Stockbit"}
-        tickers = {}
-        periods = {}
-        for source, sheet in sheets.items():
-            rows = iter(workbook[sheet].iter_rows(min_row=3 if source=="Master" else 1, values_only=True))
-            headers = next(rows)
-            ticker_column = headers.index("Code")
-            fields = [(name,headers.index(column)) for name, dataset, column, *_ in catalogue
-                      if dataset == source and column in headers]
-            for row in rows:
-                code = row[ticker_column]
-                if not isinstance(code, str) or not re.fullmatch(r"[A-Z0-9]{4}", code):
-                    continue
-                record = tickers.setdefault(code, {"code": code, "name": code})
-                if source == "Master":
-                    name=row[headers.index("Name")]
-                    record["name"] = name if isinstance(name,str) and name and not name.startswith("#") else code
-                for key, index in fields:
-                    value = row[index]
-                    if isinstance(value, (int, float, bool)) or isinstance(value, str) and value and not value.startswith("#"):
-                        record[key] = value
-                if isinstance(row[0], datetime):
-                    periods[source] = max(periods.get(source,""),date_label(row[0]))
-        preferences = {
-            "Market Cap":"cap", "Weight to IHSG":"weight", "Price":"price", "FF BEI":"free",
-            "Dividend Yield":"yield", "High Shareholder Concentration List":"hsc", "Sector":"sector",
-        }
-        for row in tickers.values():
-            for original, alias in preferences.items():
-                value = row.get(original)
-                if original != "High Shareholder Concentration List" or value is not None:
-                    row.setdefault(alias, value)
-            if isinstance(row["cap"], (int,float)):
-                row["cap"] /= 1e12
-            for key in ("weight","free","yield"):
-                if isinstance(row[key], (int,float)):
-                    row[key] *= 100
-        return catalogue, list(tickers.values()), periods
-    finally:
-        workbook.close()
+    if len(period) != 1 or not rows:
+        raise ValueError(f"Unexpected investor-type format in {path.name}")
+    return period.pop(), rows
 
 
-def refresh_screener(root,payload):
-    catalogue = payload.get("catalogue",[])
-    stocks = {row["code"]:row for row in payload.get("screen",[])}
-    if not catalogue:
-        return
-    sources = files(root,"IHSG_Stock_Data_????-??-??.csv")
-    previous = payload.setdefault("screenerPeriods",{})
-    if not sources:
-        return
-    path = sources[-1]
-    date = path.stem[-10:]
-    if date[:7] <= previous.get("Stockbit","")[:7]:
-        return
-    with path.open(encoding="utf-8-sig",newline="") as source:
-        reader = csv.DictReader(source)
-        fields = [(name,column,shape) for name,dataset,column,_,shape,*_ in catalogue
-                  if dataset=="Stockbit" and column in (reader.fieldnames or [])]
-        for row in reader:
-            code = row.get("Code","")
-            if not re.fullmatch(r"[A-Z0-9]{4}",code):
-                continue
-            stock = stocks.setdefault(code,{"code":code,"name":row.get("Name") or code})
-            for name,column,shape in fields:
-                raw = row.get(column) or ""
-                if name=="1 Day Price Returns (%)" and not raw:
-                    raw=row.get("Change%") or ""
-                value = number(raw)
-                if value is not None and raw.strip().endswith("%") and "%" in str(shape or ""):
-                    value /= 100
-                stock[name] = value
-    previous["Stockbit"] = date
-    publish(payload,"screen",list(stocks.values()),["Snapshot gabungan · periode menurut sumber"])
+def monthly(root, suffix, read):
+    paths = {p.name: p for p in files(root, f"peng-????-??-*-{suffix}.xlsx")}
+    reports = {}
+    for name, path in sorted(paths.items())[-2:]:
+        period, rows = read(path)
+        if period[:7] != name[5:12]:
+            raise ValueError(f"Reporting month disagrees with filename: {name}")
+        reports[period] = rows
+    return sorted(reports.items())
+
+
+def issuer_names(root):
+    reports = files(root, "peng-????-??-*-klasifikasi.xlsx")
+    if not reports:
+        return {}
+    return {row[1]: str(row[2]).strip() for row in read_xlsx(reports[-1])
+            if isinstance(row[0], datetime) and TICKER.fullmatch(str(row[1])) and row[2]}
+
+
+def ownership_changes(older, newer):
+    rows = []
+    for key in sorted(older.keys() | newer.keys()):
+        old, new = older.get(key), newer.get(key)
+        name, home, kind, *_ = new or old
+        rows.append([key[0], name, home, kind, new[3] if new else None, old[3] if old else None,
+                     "Existing" if new and old else "New" if new else "Exited",
+                     new[4] if new else None, old[4] if old else None])
+    return rows
+
+
+def fresh(payload, key, dates):
+    current = payload["sources"].get(key, {}).get("period", "")
+    prior = current.split(" / ")
+    if dates[-1] != prior[-1]:
+        return dates[-1] > prior[-1]
+    return dates[0] >= prior[0]
+
+
+def update(payload, key, rows, dates):
+    if fresh(payload, key, dates) and (rows != payload.get(key) or
+            " / ".join(dates) != payload["sources"].get(key, {}).get("period")):
+        publish(payload, key, rows, dates)
+
+
+def load_snapshot(path, fallback):
+    return json.loads(gzip.decompress(path.read_bytes())) if path.is_file() else fallback
+
+
+def store_snapshot(path, data):
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    zipped = gzip.compress(raw, mtime=0)
+    if not path.is_file() or gzip.decompress(path.read_bytes()) != raw:
+        temporary = path.with_suffix(".tmp")
+        temporary.write_bytes(zipped)
+        temporary.replace(path)
+
+
+def build(folder, dashboard, summaries):
+    payload = load_snapshot(dashboard, {"sources": {}})
+    summary = load_snapshot(summaries, {"stocks": {}})
+    reports = files(folder, "peng-????-??-??-*-lima-persen.xlsx")
+    if reports:
+        path = reports[-1]
+        rows, dates = ownership5(path)
+        if dates[-1] != path.name[5:15]:
+            raise ValueError(f"Reporting day disagrees with filename: {path.name}")
+        update(payload, "own5", rows, dates)
+    reports = monthly(folder, "satu-persen", ownership1)
+    if len(reports) == 2:
+        (before, older), (after, newer) = reports
+        update(payload, "own1", ownership_changes(older, newer), [before, after])
+    reports = monthly(folder, "tipe", investor_type)
+    if reports:
+        period, records = reports[-1]
+        earlier = reports[0][1] if len(reports) == 2 else {}
+        if fresh(payload, "screen", [period]):
+            names = {row["code"]: row["name"] for row in payload.get("screen", [])}
+            names.update(issuer_names(folder))
+            catalogue = [[label, "IDX · Tipe Investor", key, "SORT", style, "VALUE"]
+                         for label, key, style in SCREENER_FIELDS]
+            screen = []
+            stocks = {}
+            for code, values in sorted(records.items()):
+                row = {"code": code, "name": names.get(code, code)}
+                row.update({label: values[key] for label, key, _ in SCREENER_FIELDS if key in values})
+                if code in earlier:
+                    previous = earlier[code]
+                    row["Δ porsi asing (pp)"] = 100 * (values["foreignPct"] - previous["foreignPct"])
+                    values["scriplessChange"] = values["scripless"] - previous["scripless"]
+                    values["scriplessPctChange"] = values["scripless"] / previous["scripless"] - 1
+                    values["foreignChangePP"] = row["Δ porsi asing (pp)"]
+                screen.append(row)
+                stocks[code] = values
+            payload["catalogue"] = catalogue
+            payload["screenerPeriods"] = {"IDX · Tipe Investor": period}
+            update(payload, "screen", screen, [period])
+            summary = {"period": period, "stocks": stocks}
+    store_snapshot(dashboard, payload)
+    store_snapshot(summaries, summary)
+    print({key: len(payload.get(key, [])) for key in ("own5", "own1", "screen")})
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--seed-screener", type=Path)
+    parser.add_argument("dashboard", type=Path)
+    parser.add_argument("summaries", type=Path)
     args = parser.parse_args()
-    if args.output.exists():
-        raw = args.output.read_bytes()
-        payload = json.loads(gzip.decompress(raw) if args.output.suffix==".gz" else raw)
-    else:
-        payload = {"sources": {}}
-    files5 = files(args.folder, "peng-????-??-??-*-lima-persen.xlsx")
-    files1 = files(args.folder, "peng-????-??-*-satu-persen.xlsx")
-    if files5:
-        rows, dates = ownership5(files5[-1])
-        if rows != payload.get("own5") or " / ".join(dates) != payload["sources"].get("own5",{}).get("period"):
-            publish(payload,"own5",rows,dates)
-    if len(files1) >= 2:
-        latest = sorted((ownership1(p) for p in sorted({p.name:p for p in files1}.values(), key=lambda p:p.name)[-2:]), key=lambda pair:pair[0])
-        (before, previous), (after, current) = latest
-        if before >= after:
-            raise ValueError("Two distinct monthly ownership periods are required")
-        rows = []
-        for code, identity, origin in sorted(previous.keys() | current.keys(),key=str):
-            key = code, identity, origin
-            name, home, kind, *_ = current.get(key) or previous[key]
-            new, old = current.get(key), previous.get(key)
-            rows.append([code,name,home,kind,new[3] if new else None,old[3] if old else None,
-                         "Existing" if new and old else "New" if new else "Exited",
-                         new[4] if new else None,old[4] if old else None])
-        if rows != payload.get("own1") or " / ".join([before,after]) != payload["sources"].get("own1",{}).get("period"):
-            publish(payload,"own1",rows,[before,after])
-    history = index_history(args.folder,payload.get("market",[]))
-    if history and history != payload.get("market"):
-        publish(payload,"market",history,[history[0]["date"],history[-1]["date"]])
-    if args.seed_screener:
-        payload["catalogue"], rows, payload["screenerPeriods"] = screener_seed(args.seed_screener)
-        publish(payload,"screen",rows,["Snapshot Excel awal · periode berbeda menurut sumber"])
-    else:
-        refresh_screener(args.folder,payload)
-    balance = balance_snapshots(args.folder)
-    if balance and balance != payload.get("balance"):
-        periods = sorted({row[0] for series in balance.values() for row in series})
-        publish(payload,"balance",balance,[periods[0],periods[-1]])
-    investor, dates = investor_snapshots(args.folder)
-    if investor and investor != payload.get("investor"):
-        publish(payload,"investor",investor,dates)
-    temporary = args.output.with_suffix(".tmp")
-    raw = json.dumps(payload,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode("utf-8")
-    temporary.write_bytes(gzip.compress(raw,mtime=0) if args.output.suffix==".gz" else raw)
-    temporary.replace(args.output)
-    print({key:len(value) for key,value in payload.items() if isinstance(value,list)})
+    build(args.folder, args.dashboard, args.summaries)
 
 
 if __name__ == "__main__":
     main()
+

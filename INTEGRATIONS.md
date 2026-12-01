@@ -2,13 +2,11 @@
 
 ## IDX daily statistics
 
-GitHub Actions runs at 00.00 WIB. With the OneDrive credentials configured,
-it reads files named `ds_YYMMDD.pdf` under Trading/Data. A manual run can
-publish a report sooner. Prices and net flow come from the PDF text. The
-report’s rounded Today participation is read from its stacked bar when the
-chart passes the layout and color checks. The TSV format is a fallback.
-Missing input values remain gaps. The initial historical series comes from
-the workbook, with missing closing prices preserved as gaps.
+GitHub Actions updates at 00.17 and 08.17 WIB. It reads official IDX daily
+statistics PDFs and publishes validated prices, net foreign flow, and
+participation when the layout is supported. The chart itself uses the
+TradingView widget for `IDX:COMPOSITE`. See the [source and deployment
+instructions](./README.md) for supported IDX/KSEI reports and run diagnostics.
 
 ## Gemini
 
@@ -48,5 +46,4 @@ or macOS with IDX CLI on PATH and Tkinter installed, run `python3 idx_gui.py`.
 Enter a ticker, choose **Quote**, **History**, or **Ownership**, then select
 **Ambil data**. For your first ownership query, click **Sinkron KSEI ≥1%**
 to download the maintained register. Use **Simpan hasil** to export CSV or
-JSON on your device. The app displays results locally. Pages continues to
-use Trading/Data for its own dataset.
+JSON on your device. The app displays results locally. Pages uses its separate IDX/KSEI workflow.

@@ -31,24 +31,26 @@ def balance(root):
     return snapshots
 
 
+def classification_report(path):
+    rows = {}
+    columns = []
+    dates = set()
+    for row in read_xlsx(path):
+        if len(row)>2 and row[0]=="DATE" and row[1]=="SHARE_CODE":
+            columns=[(i,label.split("_",1)) for i,label in enumerate(row)
+                     if str(label).lower().startswith(("local_","foreign_")) and "total" not in label.lower()]
+        if not columns or not isinstance(row[0],datetime) or not row[1]:
+            continue
+        dates.add(row[0].date().isoformat())
+        rows[row[1]] = {tuple(group):int(number(row[i]) or 0) for i,group in columns}
+    if len(dates)!=1 or not rows or any(not row for row in rows.values()):
+        raise ValueError(f"Unexpected classification layout: {path.name}")
+    return dates.pop(), rows
+
+
 def investor(root):
     matches = {p.name:p for p in files(root,"peng-????-??-*-klasifikasi.xlsx")}
-    snapshots = []
-    for path in sorted(matches.values(),key=lambda p:p.name)[-2:]:
-        rows = {}
-        columns = []
-        dates = set()
-        for row in read_xlsx(path):
-            if len(row)>2 and row[0]=="DATE" and row[1]=="SHARE_CODE":
-                columns=[(i,label.split("_",1)) for i,label in enumerate(row)
-                         if str(label).lower().startswith(("local_","foreign_")) and "total" not in label.lower()]
-            if not columns or not isinstance(row[0],datetime) or not row[1]:
-                continue
-            dates.add(row[0].date().isoformat())
-            rows[row[1]] = {tuple(group):int(number(row[i]) or 0) for i,group in columns}
-        if len(dates)!=1 or not rows:
-            raise ValueError(f"Unexpected classification layout: {path.name}")
-        snapshots.append((dates.pop(),rows))
+    snapshots = [classification_report(path) for path in sorted(matches.values(), key=lambda p: p.name)[-2:]]
     if len(snapshots)!=2 or snapshots[0][0]>=snapshots[1][0]:
         return {},[]
     (prior,old),(current,new)=snapshots
@@ -74,9 +76,17 @@ def main():
     groups=balance(args.folder)
     investor_rows,periods=investor(args.folder)
     stamp=datetime.now(timezone.utc).isoformat(timespec="seconds")
-    if groups and groups!=old.get("balance"):
-        data.update(balance=groups,balanceUpdate=stamp)
-    if investor_rows and (investor_rows,periods)!=(old.get("investor"),old.get("periods")):
+    if groups:
+        combined = {code: {day: values for day, values in series}
+                    for code, series in old.get("balance", {}).items()}
+        for code, series in groups.items():
+            combined.setdefault(code, {}).update(series)
+        all_days = sorted({day for values in combined.values() for day in values})[-12:]
+        combined = {code: [[day, series[day]] for day in all_days if day in series] for code, series in combined.items()}
+        groups = {code: series for code, series in combined.items() if series}
+        if groups != old.get("balance"):
+            data.update(balance=groups,balanceUpdate=stamp,balancePeriod=all_days[-1])
+    if investor_rows and periods[-1] >= (old.get("periods") or [""])[-1] and (investor_rows,periods)!=(old.get("investor"),old.get("periods")):
         data.update(investor=investor_rows,periods=periods,investorUpdate=stamp)
     if data!=old:
         temporary=args.output.with_suffix(".tmp")

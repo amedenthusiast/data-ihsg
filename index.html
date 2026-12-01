@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Draf dashboard harga IHSG, arus asing, screener, dan kepemilikan saham.">
 <title>Data IHSG</title>
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#0b1119;--panel:#121b27;--line:#253344;--ink:#eef3fa;--muted:#a0b0c3;--accent:#52e0bd;--blue:#7ba8ff;--negative:#ff8298;--radius:14px}
 :root[data-theme="light"]{color-scheme:light;--bg:#f4f8fb;--panel:#fff;--line:#d8e3ed;--ink:#172c41;--muted:#4e647a;--accent:#007661;--negative:#a91b3d}
@@ -99,6 +100,7 @@ th .cell button{display:block;min-width:0;width:100%;white-space:nowrap;text-ove
 .summary-grid dd{margin:0;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .summary-grid dt{color:var(--muted)}
 .cli-link{display:inline-block;color:var(--accent);margin-top:10px}
+tv-advanced-chart{display:block;min-height:360px;height:clamp(360px,58vh,640px);width:100%}
 </style>
 </head>
 <body>
@@ -143,7 +145,6 @@ const metrics = {
   pe:["P/E (×)", format], pbv:["P/BV (×)", format], yield:["Dividend yield", pct],
   hsc:["HSC", x => x ? "Ya" : "Tidak"], sector:["Sektor", x => x]
 };
-let presetRules = {};
 let market = [];
 const owners = {own5:[],own1:[]};
 let catalogue = [];
@@ -151,10 +152,9 @@ let screenRows = [];
 let screenPeriods = {};
 const actual = new Set();
 const screenMetrics = {};
-const aliases = new Map();
-const view = {page:"ihsg", screen:"single", detail:"summary", ticker:"BBRI", range:"3M", cum:false, metric:"Weight to IHSG", order:"desc", value:"", rules:[], preset:"", ownerSearch:"", origin:"", status:"", balanceUnit:"pct", investorOrigin:"",offset:0};
+const view = {page:"ihsg", screen:"single", detail:"summary", ticker:"BBRI", range:"3M", cum:false, metric:"Saham tercatat", order:"desc", value:"", rules:[], ownerSearch:"", origin:"", status:"", balanceUnit:"pct", investorOrigin:"",offset:0};
 const screens = {single:"Single Criteria",custom:"Custom Screener",own5:"Kepemilikan 5%",own1:"Kepemilikan 1%"};
-const details = {summary:"Summary",balance:"Balance Position",investor:"Investor Type",own5:"Kepemilikan 5%",own1:"Kepemilikan 1%"};
+const details = {summary:"Summary",types:"Kepemilikan per Tipe Investor",balance:"Balance Position KSEI",investor:"Klasifikasi Investor BEI",own5:"Kepemilikan 5%",own1:"Kepemilikan 1%"};
 const pages = {ihsg:"IHSG",screen:"Screener",detail:"Stock Detail",cli:"IDX CLI"};
 const metricOptions = entries => Object.fromEntries(entries.map(([key, info]) => [key, info[0]]));
 function select(field, options, value, label) {
@@ -168,7 +168,7 @@ function tabs(options, key, active) {
 function updateLine(source, cls="") {
   const date = sources[source]?.update;
   const update = date ? new Intl.DateTimeFormat("id-ID",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Jakarta"}).format(new Date(date))+" WIB" : "—";
-  return `<div class="stamp ${cls}">Last update ${update}</div>`;
+  return `<div class="stamp ${cls}">Diperbarui ${update}${sources[source]?.period ? " · Periode "+escape(sources[source].period) : ""}</div>`;
 }
 function panel(title, source, body) {
   const show = view.page==="screen" && source ? updateLine(source) : "";
@@ -257,7 +257,7 @@ function plotFrame(points, legends, mode, unit, fixedMax) {
   const x=i=>left+(i+.5)*step;
   const valid=points.flatMap(p=>mode==="flow"?[p.values[0]]:p.values).filter(Number.isFinite);
   if (!valid.length) return '<p class="empty">Data tidak tersedia untuk periode ini.</p>';
-  const low=(mode==="line"||mode==="candle")&&fixedMax==null?Math.min(...valid):Math.min(0,...valid);
+  const low=mode==="line"&&fixedMax==null?Math.min(...valid):Math.min(0,...valid);
   const high=fixedMax??Math.max(...valid,mode==="flow"?0:low);
   const span=high-low||1;
   const y=v=>bottom-(v-low)*(bottom-top)/span;
@@ -282,20 +282,7 @@ function plotFrame(points, legends, mode, unit, fixedMax) {
     return `<text x="${x(i)}" y="245" text-anchor="middle">${label}</text>`;
   }).join("");
   let shape="";
-  if(mode==="candle"){
-    const half=Math.min(9,step*.34);
-    shape=points.map(({values:[open,high,low,close]},i)=>{
-      if(!Number.isFinite(close))return "";
-      const hasOpen=Number.isFinite(open);
-      const color=hasOpen?(close===open?"#b88413":close>open?"#179c64":"#d84753"):"var(--muted)";
-      const wick=Number.isFinite(high)&&Number.isFinite(low)?
-        `<line x1="${x(i)}" x2="${x(i)}" y1="${y(high)}" y2="${y(low)}" stroke="${color}" stroke-width="1.3"/>`:"";
-      const body=hasOpen?
-        `<rect x="${x(i)-half}" y="${Math.min(y(open),y(close))}" width="${2*half}" height="${Math.max(1.4,Math.abs(y(close)-y(open)))}" fill="${color}"/>`:
-        `<line x1="${x(i)}" x2="${x(i)+half}" y1="${y(close)}" y2="${y(close)}" stroke="${color}" stroke-width="1.6"/>`;
-      return `<g class="${hasOpen?"candle":"close-tick"}">${wick}${body}</g>`;
-    }).join("");
-  }else if(mode==="line"){
+  if(mode==="line"){
     shape=legends.map((_,n)=>{
       let previous=false;
       const d=points.map((p,i)=>{
@@ -330,7 +317,7 @@ function plotFrame(points, legends, mode, unit, fixedMax) {
     return `<rect class="chart-hit" tabindex="${points.length<=65?"0":"-1"}" x="${x(i)-step/2}" y="${top}" width="${step}" height="${bottom-top}" fill="transparent" data-tip="${escape(label)}" aria-label="${escape(label)}"/>`;
   }).join("");
   return `<div class="chart-wrap"><svg class="chart" viewBox="0 0 ${width} ${height}" aria-label="Grafik ${escape(legends.map(l=>l[0]).join(", "))}">${axis}${shape}${hits}${dates}</svg><div class="chart-tip" hidden></div></div>`+
-    (mode!=="candle"&&legends.length>1?`<div class="legend">${legends.map(([label,color])=>`<span><i class="dot" style="background:${color}"></i>${escape(label)}</span>`).join("")}</div>`:"");
+    (legends.length>1?`<div class="legend">${legends.map(([label,color])=>`<span><i class="dot" style="background:${color}"></i>${escape(label)}</span>`).join("")}</div>`:"");
 }
 function showTip(event) {
   const hit=event.target.closest("[data-tip]");
@@ -352,11 +339,13 @@ for(const event of ["pointerout","focusout"])app.addEventListener(event,e=>{
   if(wrap)wrap.querySelector(".chart-tip").hidden=true;
 });
 function marketPage() {
-  if(market.length<2)return heading("Harga IHSG & Foreign Flow","Data sumber belum tersedia.");
+  const chart=panel("IHSG Price Movement",null,`<tv-advanced-chart symbol="IDX:COMPOSITE" interval="1D" timezone="Asia/Jakarta" allow-symbol-change></tv-advanced-chart>
+    <p class="stamp"><a class="cli-link" href="https://www.tradingview.com/symbols/IDX-COMPOSITE/" target="_blank" rel="noopener">Buka grafik di TradingView ↗</a></p>`);
+  if(market.length<2)return heading("Harga IHSG & Foreign Flow","Data statistik IDX belum tersedia.")+chart;
   const latest=market.at(-1);
   const prices=market.filter(row=>Number.isFinite(row.price));
   const last=prices.at(-1), previous=prices.at(-2);
-  if(!last||!previous)return heading("Harga IHSG & Foreign Flow","Data harga belum tersedia.");
+  if(!last||!previous)return heading("Harga IHSG & Foreign Flow","Data harga belum tersedia.")+chart;
   const start=new Date(latest.date+"T00:00:00Z");
   if(view.range==="YTD") start.setUTCMonth(0,1);
   else{
@@ -369,7 +358,6 @@ function marketPage() {
   const points=market.filter(row=>row.date>=start.toISOString().slice(0,10));
   const chg=(last.price/previous.price-1)*100;
   let running=0;
-  const pricesByDay=points.map(row=>({date:row.date,values:[row.open,row.high,row.low,row.price]}));
   const flows=points.map(row=>{
     if(!Number.isFinite(row.flow))return {date:row.date,values:[null,null]};
     running+=row.flow;
@@ -378,9 +366,7 @@ function marketPage() {
   return heading("Harga IHSG & Foreign Flow","",select("range",{"1M":"1M","3M":"3M","6M":"6M",YTD:"YTD","1Y":"1Y"},view.range,"Periode grafik"))+
     cards([["IHSG terakhir",integer(last.price),"market"],["Perubahan harian",pp(chg)+"%","market",tone(chg)],["Net foreign flow",moneyT(running),"market",tone(running)]])+
     updateLine("market","update-line")+
-    panel("IHSG Price Movement",null,plotFrame(pricesByDay,[["Open"],["High"],["Low"],["Close"]],"candle","poin")+
-      `<p class="stamp">Open tersedia untuk ${points.filter(row=>Number.isFinite(row.open)).length} dari ${points.length} sesi. Tanda abu-abu menunjukkan Close saat Open kosong.${
-        points.some(row=>row.openSource==="Investing.com")?' Sumber tambahan <a class="cli-link" style="margin:0" href="https://id.investing.com/indices/idx-composite-historical-data" target="_blank" rel="noopener">Investing.com</a>.':""}</p>`)+
+    chart+
     panel("Foreign Flow",null,'<p class="stamp">Harian (kiri) · Kumulatif dari awal periode (kanan) · Rp triliun</p>'+
       plotFrame(flows,[["Harian",palette[0]],["Kumulatif","#f59e0b"]],"flow","T"))+
     panel("Foreign / Local Participation",null,plotFrame(points.map(row=>({date:row.date,values:[row.foreign,row.local]})),
@@ -393,7 +379,8 @@ function rulesMatch(stock, rules) {
     let value = stock[key];
     if (value === undefined || value === null) return false;
     const raw = input.trim();
-    const parsed = Number(/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw) ? raw.replaceAll(",","") : raw.replace(",","."));
+    const isPercent=String(catalogue.find(row=>row[0]===key)?.[4]??"").includes("%");
+    const parsed = Number(/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw) ? raw.replaceAll(",","") : raw.replace(",","."))/(isPercent?100:1);
     if (typeof value === "boolean") value = Number(value);
     if (typeof value === "string" && /^(yes|no|true|false)$/i.test(value)) {
       if (raw === "1" || raw === "0") value = Number(/^(yes|true)$/i.test(value));
@@ -424,13 +411,13 @@ function screenerControls() {
   const rules = view.rules.map(([key,op,input],i) => `<div class="rule">
     ${select("rule-key-"+i,metricOptions(Object.entries(screenMetrics)),key,"Kriteria "+(i+1))}
     ${select("rule-op-"+i,{"":"Nonaktif",">":">",">=":"≥","<":"<","<=":"≤","=":"=","!=":"≠"},op,"Operator "+(i+1))}
-    <input data-field="rule-input-${i}" aria-label="Nilai kriteria ${i+1}" value="${escape(input)}" placeholder="${key==="hsc"?"Ya / Tidak":"Nilai"}">
+    <input data-field="rule-input-${i}" aria-label="Nilai kriteria ${i+1}" value="${escape(input)}" placeholder="${String(catalogue.find(row=>row[0]===key)?.[4]??"").includes("%")?"Nilai (%)":"Nilai"}">
     <button data-action="remove" data-value="${i}" aria-label="Hapus kriteria ${i+1}">Hapus</button></div>`).join("");
-  return `<div class="controls">${select("preset",{"":"Kriteria sendiri",...Object.fromEntries(Object.keys(presetRules).map(k=>[k,k]))},view.preset,"Preset")}${sort}</div>${rules}
+  return `<div class="controls">${sort}</div>${rules}
     <div class="controls"><button data-action="add">Tambah kriteria</button><button data-action="apply">Terapkan</button></div>`;
 }
 function screenPage() {
-  const head = heading("Screener","Peringkat dan filter berdasarkan snapshot bulanan.") +
+  const head = heading("Screener","Peringkat dan filter berdasarkan laporan bulanan Tipe Investor IDX.") +
     `<div class="tabs" aria-label="Jenis screener">${tabs(screens,"screen",view.screen)}</div>`;
   if (view.screen.startsWith("own")) return head + ownership(view.screen);
   const selected = matchingStocks();
@@ -522,89 +509,41 @@ function investorDetail(code) {
 function stockPage() {
   const stock=screenRows.find(row=>row.code===view.ticker)||{code:view.ticker};
   const name=typeof stock.name==="string"&&!stock.name.startsWith("#")&&stock.name!==stock.code?stock.name:"";
-  const source={summary:"screen",balance:"balance",investor:"investor",own5:"own5",own1:"own1"}[view.detail];
+  const source={summary:"screen",types:"screen",balance:"balance",investor:"investor",own5:"own5",own1:"own1"}[view.detail];
   const head=heading(escape(stock.code)+(name?" · "+escape(name):""),
     escape(stock.sector||"")+updateLine(source,"stock-update"),
     select("ticker",Object.fromEntries([...new Set([...screenRows.map(row=>row.code),view.ticker])].sort().map(code=>[code,code])),view.ticker,"Ticker"))+
     `<div class="tabs" aria-label="Detail saham">${tabs(details,"detail",view.detail)}</div>`;
   if(view.detail.startsWith("own"))return head+ownership(view.detail,stock.code);
+  if(view.detail==="types")return head+typeDetail(stock.code);
   if(view.detail==="balance")return head+balances(stock);
   if(view.detail==="investor")return head+investorDetail(stock.code);
   return head+stockSummary(stock);
 }
 let summaries={};
 function stockSummary(stock) {
-  const row=summaries[stock.code]||{};
-  const money=value=>Number.isFinite(value)?"Rp "+integer(value):"—";
-  const frac=value=>pct(Number.isFinite(value)?value*100:null);
-  const ratio=(value,base)=>Number.isFinite(value)&&base>0?value/base:null;
-  const positivePrice=value=>value>0?money(value):"—";
-  const membership=value=>value===true||value==="Yes"||value===1?true:value===false||value==="No"||value===0?false:null;
-  const yesNo=value=>value==null?"—":value?"Yes":"No";
-  const standard=membership(row.standard),small=membership(row.small);
-  const current=row.price??stock.price;
-  const daily=row.dailyChange;
-  const hasQuote=Number.isFinite(daily)&&row.dailyPrice>0;
-  const changeStyle=value=>value===0?"neutral":tone(value);
-  const price=hasQuote?
-    `<span class="${changeStyle(daily)}" title="Stockbit ${escape(row.dailyDate||"")}">${money(row.dailyPrice)} (${daily>0?"+":""}${frac(daily)})</span>`:money(current);
-  const mark=(value,style)=>`<strong class="${style}">${value}</strong>`;
-  const movement=(value,formatted,direction=1)=>Number.isFinite(value)?mark(formatted,changeStyle(value*direction)):formatted;
-  const memberMark=value=>value==null?"—":mark(yesNo(value),value?"positive":"negative");
-  const conditional=(applies,value)=>applies===false?"Not applicable":applies==null?"—":value;
-  const range=(min,max)=>min>0&&max>0?money(Math.min(min,max))+" – "+money(Math.max(min,max)):
-    positivePrice(min>0?min:max);
-  const distance=target=>current>0&&target>0?frac(current/target-1):"—";
-  const eligible=standard===true||small===true?false:standard===false&&small===false?true:null;
-  const enterStandard=stock["Price Needed to Enter MSCI Standard Cap"];
-  const enterSmall=stock["Price Needed to Enter MSCI Small Cap"];
-  const smallHasSentinel=enterSmall===1e6&&Number.isFinite(row.ffMsci)&&row.ffMsci<.15;
-  const smallPrice=smallHasSentinel?"Not applicable (FF <15%)":positivePrice(enterSmall);
-  const smallProgress=smallHasSentinel?"Not applicable (FF <15%)":frac(ratio(current,enterSmall));
-  const groups=[
-    ["Shares & Scripless",[
-      ["No. of Shares",integer(row.shares)],["Total Scripless",integer(row.scripless)],
-      ["% Scripless",frac(ratio(row.scripless,row.shares))],["1 Month Scripless Change",movement(row.scriplessChange,integer(row.scriplessChange))],
-      ["% 1 Month Scripless Change",movement(row.scriplessPctChange,frac(row.scriplessPctChange))]
-    ]],
-    ["Free Float",[
-      ["BEI",frac(row.bei)],["FF FTSE",frac(row.ftse)],["FF MSCI",frac(row.ffMsci)],
-      ["HSC",escape(row.hsc??stock.hsc??"—")]
-    ]],
-    ["Balance Position Analysis",[
-      ["% Local",pct(row.local)],["1 Month Institution Change",movement(row.institutionChange,frac(row.institutionChange))],
-      ["% Foreign",pct(row.foreign)],["1 Month Foreign Change",movement(row.foreignChange,frac(row.foreignChange))],
-      ["% Ritel",frac(row.retail)],["1 Month Ritel Change",movement(row.retailChange,frac(row.retailChange),-1)]
-    ]],
-    ["Shareholders",[
-      ["No. of Shareholders",integer(row.holders)],
-      ...["1M","3M","6M","1Y"].flatMap(period=>[
-        [period+" Shareholder Change",movement(row["holders"+period],integer(row["holders"+period]),-1)],
-        ["%"+period+" Shareholder Change",movement(row["holdersPct"+period],frac(row["holdersPct"+period]),-1)]
-      ])
-    ]],
-    ["MSCI Membership",[["Global Standard Cap",memberMark(standard)],["Small Cap",memberMark(small)]]],
-    ["MSCI Global Standard Cap Constituents",[
-      ["Downgrade from MSCI Global Standard Cap",conditional(standard,range(row.standardLow,row.standardHigh))],
-      ["Distance from Standard Cap Exit",conditional(standard,distance(row.standardLow))]
-    ]],
-    ["MSCI Global Small Cap Constituents",[
-      ["Upgrade to MSCI Global Standard Cap",conditional(small,positivePrice(row.upgrade))],
-      ["Progress to Global Standard Cap",conditional(small,frac(ratio(current,row.upgrade)))],
-      ["Downgrade from MSCI Small Cap",conditional(small,range(row.smallLow,row.smallHigh))],
-      ["Distance from Small Cap Exit",conditional(small,distance(row.smallLow))],
-      ["Free Float <15%",conditional(small,yesNo(Number.isFinite(row.ffMsci)?row.ffMsci<.15:null))]
-    ]],
-    ["Non-MSCI Constituents",[
-      ["Enter MSCI Global Standard Cap",conditional(eligible,positivePrice(enterStandard))],
-      ["Progress to Global Standard Cap",conditional(eligible,frac(ratio(current,enterStandard)))],
-      ["Enter MSCI Small Cap",conditional(eligible,smallPrice)],
-      ["Progress to Small Cap",conditional(eligible,smallProgress)]
-    ]]
+  const row=summaries[stock.code];
+  if(!row)return panel("Ringkasan",null,"Data saham belum tersedia pada laporan Tipe Investor IDX.");
+  const metrics=[
+    ["Saham tercatat",integer(row.shares)],
+    ["Saham tanpa warkat",integer(row.scripless)],
+    ["Porsi tanpa warkat",pct(row.scriplessPct*100)],
+    ["Perubahan saham tanpa warkat",integer(row.scriplessChange)],
+    ["Porsi lokal (scripless)",pct(row.localPct*100)],
+    ["Porsi asing (scripless)",pct(row.foreignPct*100)],
+    ["Porsi investor individu (scripless)",pct(row.retail*100)],
+    ["Perubahan porsi asing (pp)",pp(row.foreignChangePP)]
   ];
-  return cards([["Last Price",price],["Market Cap",money(row.marketCap??stock["Market Cap"])],["Bobot IHSG",pct(stock.weight)]])+
-    `<div class="summary-grid">${groups.map(([title,metrics])=>panel(title,null,`<dl>${metrics.map(([label,value])=>
-      `<dt>${escape(label)}</dt><dd>${value}</dd>`).join("")}</dl>`)).join("")}</div>`;
+  return panel("Kepemilikan saham · IDX",null,`<div class="summary-grid"><dl>${metrics.map(([label,value])=>
+    `<dt>${escape(label)}</dt><dd>${value}</dd>`).join("")}</dl></div>`);
+}
+function typeDetail(code) {
+  const types=summaries[code]?.types;
+  if(!types)return panel("Kepemilikan per tipe investor",null,"Data saham belum tersedia.");
+  const rows=Object.entries(types.DOMESTIC).map(([label,local])=>
+    [escape(label),...local.map(integer),...types.FOREIGN[label].map(integer)]);
+  return panel("Kepemilikan per tipe investor · IDX",null,
+    table(["Tipe investor","Lokal <5%","Lokal ≥5%","Asing <5%","Asing ≥5%"].map(escape),rows,"investor-types"));
 }
 function idxPage() {
   return heading("IDX CLI","Aplikasi desktop untuk kueri IDX.")+
@@ -701,16 +640,11 @@ function balanceComparison(before, after) {
 function stockAssessment(code) {
   const stock=screenRows.find(row=>row.code===code)||{};
   const summary=summaries[code]||{};
-  const enterSmall=stock["Price Needed to Enter MSCI Small Cap"];
   const balance=balanceRows(code);
   const investor=investorRows(code);
   return {
-    summary:{source:sources.screen,name:typeof stock.name==="string"&&!stock.name.startsWith("#")?stock.name:null,sector:stock.sector,
-      values:{...summary,price:summary.price??stock.price,marketCap:summary.marketCap??stock["Market Cap"],
-        scriplessPct:Number.isFinite(summary.scripless)&&summary.shares>0?summary.scripless/summary.shares:null,
-        enterMsciStandard:stock["Price Needed to Enter MSCI Standard Cap"],
-        enterMsciSmall:enterSmall===1e6&&summary.ffMsci<.15?null:enterSmall},
-      units:"Harga dan ambang MSCI dalam rupiah. local dan foreign sudah berskala 0–100. FF, dailyChange, scriplessPct, scriplessPctChange, retail, holdersPct*, dan perubahan institution/foreign/retail berskala 0–1. Gunakan dailyDate untuk tanggal kuotasi."},
+    summary:{source:sources.screen,name:stock.name,values:summary,
+      units:"Porsi kepemilikan pada ringkasan berskala 0–1. Perubahan porsi asing dalam poin persentase."},
     balancePosition:{source:sources.balance, categories:balanceLabels,
       columns:["date","sharesByCategory","percentageByCategory"],
       changeColumns:["category","changeShares","changePP"],
@@ -744,7 +678,7 @@ function assessmentContext(inDetail, sub, code) {
       {metric:view.metric,value:view.value||null,sort:singleSort});
     const customKeys=[...new Set([view.metric,...rules.map(([key])=>key)])];
     const customTab=assessmentScreenerTab(custom,customKeys,
-      {preset:view.preset||null,rules,sort:customSort});
+      {rules,sort:customSort});
     const {candidates:singleExamples,...singleData}=singleTab;
     const {candidates:customExamples,...customData}=customTab;
     context.singleCriteria=singleData;
@@ -812,14 +746,10 @@ async function showAssessment() {
 }
 function changeField(field,value) {
   view.offset = 0;
-  if(field==="metric"||field==="order"||field==="preset")tableSorts.delete("screener");
+  if(field==="metric"||field==="order")tableSorts.delete("screener");
   const [,rulePart,ruleIndex] = field.split("-");
   if (field.startsWith("rule-")) {
     view.rules[Number(ruleIndex)][{key:0,op:1,input:2}[rulePart]] = value;
-    view.preset = "";
-  } else if (field === "preset") {
-    view.preset = value;
-    view.rules = (presetRules[value] || []).map(([key,op,amount])=>[aliases.get(key.toLowerCase())||key,op,amount]);
   } else {
     view[field] = value;
     if (field==="metric") view.value="";
@@ -881,8 +811,8 @@ document.addEventListener("click", async event => {
   if (action === "screen") { view.screen=value; view.ownerSearch=""; view.origin=""; view.status=""; }
   if (action === "detail") { view.detail=value; view.ownerSearch=""; view.origin=""; view.status=""; }
   if (action === "ticker") { view.ticker=value; view.page="detail"; view.detail="summary"; }
-  if (action === "add") { view.rules.push(["Market Cap",">",""]); view.preset=""; }
-  if (action === "remove") { view.rules.splice(Number(value),1); view.preset=""; }
+  if (action === "add") { view.rules.push(["Saham tercatat",">",""]); }
+  if (action === "remove") { view.rules.splice(Number(value),1); }
   render();
   if (action === "page" || action === "ticker") app.querySelector("h1").focus();
   else if (action === "add") app.querySelector(`[data-field="rule-key-${view.rules.length-1}"]`).focus();
@@ -902,22 +832,19 @@ theme.addEventListener("click",()=>{
 async function loadDashboard() {
   const badge=document.querySelector("#dataset-badge");
   market=[];
-  presetRules={};
   try {
-    const documents=await Promise.all(["dashboard.json.gz","presets.json","extra_metrics.json.gz","market.json?schema=ohlc","details.json.gz","summary.json.gz"].map(async url=>{
+    const documents=await Promise.all(["dashboard.json.gz","market.json","details.json.gz","summary.json.gz"].map(async url=>{
       const response=await fetch(url);
       if (!response.ok) throw Error(url);
       if (url.endsWith(".gz")) return new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).json();
       return response.json();
     }));
-    const [data,presets,extras,marketData,detailsData,summaryData]=documents;
-    presetRules=presets;
+    const [data,marketData,detailsData,summaryData]=documents;
     market=marketData.rows;
     owners.own5=data.own5 || [];
     owners.own1=data.own1 || [];
     catalogue=data.catalogue || [];
-    screenRows=(data.screen || []).map(row=>({...row,
-      ...Object.fromEntries(Object.entries(extras[row.code]||{}).filter(([key])=>row[key]==null))}));
+    screenRows=data.screen || [];
     screenPeriods=data.screenerPeriods || {};
     balanceByTicker=detailsData.balance || {};
     investorByTicker=detailsData.investor || {};
@@ -926,29 +853,16 @@ async function loadDashboard() {
       sources[key]=source;
       actual.add(key);
     }
-    sources.market={update:marketData.update};
-    sources.balance={update:detailsData.balanceUpdate};
+    sources.market={update:marketData.update,period:market.at(-1)?.date};
+    sources.balance={update:detailsData.balanceUpdate,period:detailsData.balancePeriod};
     sources.investor={update:detailsData.investorUpdate,period:detailsData.periods?.join(" / ")};
     fetch("ai-config.json").then(r=>r.ok?r.json():{}).then(config=>{
       if(typeof config.endpoint==="string" && config.endpoint.startsWith("https://"))assessmentEndpoint=config.endpoint;
     }).catch(()=>{});
     for (const [name,, , ,shape] of catalogue) {
-      aliases.set(name.toLowerCase(),name);
       screenMetrics[name]=[name,value=>value==null?"—":typeof value==="number"?(String(shape??"").includes("%")?pct(value*100):format(value)):escape(value)];
     }
-    for (const criterion of new Set(Object.values(extras).flatMap(Object.keys))) {
-      if(aliases.has(criterion.toLowerCase()))continue;
-      screenMetrics[criterion]=[criterion,value=>value==null?"—":/%|Ratio|Progress/.test(criterion)?pct(value*100):format(value)];
-      aliases.set(criterion.toLowerCase(),criterion);
-    }
-    for (const key of Object.values(presets).flat().map(rule=>rule[0])) {
-      const canonical=aliases.get(key.toLowerCase());
-      if (!canonical) {
-        screenMetrics[key]=[key,value=>value==null?"—":escape(value)];
-        aliases.set(key.toLowerCase(),key);
-      }
-    }
-    badge.textContent="Snapshot data";
+    badge.textContent="IDX · KSEI";
   } catch {
     badge.textContent="Data belum tersedia";
   }

@@ -1,34 +1,34 @@
 # Data IHSG
 
-Dashboard statis dengan data IHSG, Screener, dan Stock Detail. Snapshot awal
-termasuk katalog Screener dan angka terakhir dari workbook untuk migrasi. Tanda
-- berarti sumber tidak menyediakan nilai. Tabel Custom dapat dibuka per 100
-ticker dan menyertakan semua kolom kriteria.
+Dashboard statis yang diterbitkan melalui GitHub Pages. Data diolah dari laporan resmi IDX dan KSEI. Grafik candlestick menggunakan widget TradingView untuk `IDX:COMPOSITE` dengan zona waktu Asia/Jakarta.
 
-## Deploy
+| Bagian | Sumber |
+| --- | --- |
+| Kepemilikan di atas 5% | IDX · `*-lima-persen.xlsx` |
+| Kepemilikan di atas 1% | IDX · dua periode bulanan `*-satu-persen.xlsx` |
+| Kepemilikan per Tipe Investor, Screener dan Ringkasan | IDX · `*-tipe.xlsx` |
+| Klasifikasi Investor BEI | IDX · dua periode bulanan `*-klasifikasi.xlsx` |
+| Balance Position | KSEI · `BalanceposEfek*.zip` |
+| Foreign Flow dan partisipasi lokal/asing IHSG | IDX · Statistik Harian `ds_*.pdf` |
+| Candlestick IHSG | TradingView · `IDX:COMPOSITE` |
 
-Pada Settings  Pages, pilih GitHub Actions. Atur repository variable
-`PAGES_ENABLED=true` untuk mengaktifkan workflow. GitHub Pages dapat menyajikan
-data secara publik meskipun repository privat. Pastikan distribusi snapshot
-dan data sumber yang ditampilkan sesuai dengan akses yang diinginkan.
+Porsi lokal, asing, individu, dan kelompok ≥5% pada Screener menggunakan total saham tanpa warkat sebagai penyebut. Porsi tanpa warkat menggunakan jumlah saham tercatat. Perubahan porsi asing dilaporkan dalam poin persentase. Ringkasan tidak memuat metrik Stockbit atau model MSCI/FTSE dari workbook lama.
 
-Workflow dijadwalkan 17.00 UTC (00.00 WIB) dan dapat dijalankan manual. Untuk
-refresh, konfigurasikan aplikasi Microsoft Entra dengan akses baca folder
-OneDrive `Trading/Data`. Isi repository variables `MS_TENANT_ID`,
-`MS_CLIENT_ID`, `ONEDRIVE_DRIVE_ID`, `ONEDRIVE_FOLDER_ID`, serta secret
-`MS_CLIENT_SECRET`. Jika secret kosong, deployment hanya memakai snapshot
-awal. Kesalahan transfer atau parsing menghentikan deployment.
+## Pembaruan GitHub Pages
 
-Sumber langsung sekarang mencakup laporan kepemilikan 5% dan 1%, ekspor IHSG
-TSV, Balancepos, klasifikasi investor, dan kolom Stockbit yang tersedia di
-ekspor CSV. Kolom turunan Master dan model khusus workbook masih merupakan
-snapshot awal sampai rumusnya dipindahkan ke pipeline. Untuk memperbarui
-IHSG, ekspor sumber harus memuat Date, Close, dan Net Foreign Buy/Sell.
+Pada **Settings → Pages**, pilih **GitHub Actions**. Atur repository variable `PAGES_ENABLED=true`. Workflow berjalan pukul **00.17 dan 08.17 WIB** serta setelah push ke `main`. Jika fitur AI Assessment dipakai, pertahankan variable `ASSESSMENT_ENDPOINT`.
 
-## Tes lokal
+Workflow menemukan tautan berkas publik dari [halaman kepemilikan IDX](https://www.idx.co.id/id/perusahaan-tercatat/data-kepemilikan-saham/), [halaman statistik IDX](https://www.idx.co.id/id/data-pasar/laporan-statistik/statistik), dan [Kepemilikan Efek KSEI](https://www.ksei.co.id/id/publikasi/data-dan-statistik/kepemilikan-efek). Pada **Actions → Data IHSG Pages → Run workflow**, parameter `report_urls` menerima tautan berkas resmi jika tautannya tidak ditemukan di halaman daftar.
+
+Respons sementara seperti HTTP 429 dan 5xx dicoba ulang secara terbatas. HTTP 401/403, format yang ditolak, dan sumber yang belum ditemukan muncul di log serta ringkasan run. Snapshot awal di `snapshots/` disusun dari salinan laporan resmi. Versi tervalidasi berikutnya disimpan di branch `idx-data-snapshots` agar deployment berikutnya mempertahankan data saat sumber tidak dapat dibaca. Cek **Periode terbit** pada ringkasan run untuk membedakan publikasi sukses dari pembaruan data.
+
+## Build lokal dari berkas resmi
+
+Letakkan laporan IDX dengan nama unduhan asli di folder input. Untuk Balance Position, gunakan `BalanceposYYYYMMDD.txt` dari ZIP KSEI. Dua periode laporan bulanan diperlukan untuk tabel perbandingan. Gunakan folder output yang sudah ada.
 
 ```sh
-python -m pip install openpyxl==3.1.5
-python build_data.py /path/to/Trading/Data dashboard.json.gz
-python -m http.server 8000
+python -m pip install openpyxl==3.1.5 PyMuPDF==1.28.0
+python build_data.py /path/to/reports snapshots/dashboard.json.gz snapshots/summary.json.gz
+python detail_data.py /path/to/reports snapshots/details.json.gz
+python market_data.py /path/to/reports snapshots/market.json
 ```
