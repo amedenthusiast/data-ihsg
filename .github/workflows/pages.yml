@@ -60,6 +60,9 @@ jobs:
             if [ "$result" -ne 2 ]; then exit "$result"; fi
           fi
           python -c 'import json,os; print(json.dumps({"endpoint":os.environ.get("ASSESSMENT_ENDPOINT", "")}))' > site/ai-config.json
+      - name: Install dependencies
+        run: pip install curl_cffi # tambahkan curl_cffi ke perintah pip install yang sudah ada
+
       - name: Download and validate IDX and KSEI reports
         env:
           REPORT_URLS: ${{ inputs.report_urls }}
