@@ -101,6 +101,17 @@ th .cell button{display:block;min-width:0;width:100%;white-space:nowrap;text-ove
 .summary-grid dt{color:var(--muted)}
 .cli-link{display:inline-block;color:var(--accent);margin-top:10px}
 tv-advanced-chart{display:block;min-height:360px;height:clamp(360px,58vh,640px);width:100%}
+
+#assessment .assessment-copy{white-space:normal;line-height:1.6;overflow-wrap:anywhere}
+#assessment .assessment-copy>*+*{margin-top:.85em}
+#assessment .assessment-copy h3,#assessment .assessment-copy h4,#assessment .assessment-copy h5,#assessment .assessment-copy h6{font-size:1rem;line-height:1.35}
+#assessment .assessment-copy ul,#assessment .assessment-copy ol{padding-inline-start:1.6em}
+#assessment .assessment-copy li+li{margin-top:.35em}
+#assessment .assessment-copy blockquote{margin-inline:0;padding:.3em .75em;border-inline-start:3px solid var(--accent)}
+#assessment .assessment-copy pre{overflow:auto;white-space:pre-wrap}
+#assessment .assessment-copy .assessment-table{overflow:auto}
+#assessment .assessment-copy table{white-space:normal}
+#assessment .assessment-copy th,#assessment .assessment-copy td{white-space:normal;min-width:5em}
 </style>
 </head>
 <body>
@@ -740,6 +751,77 @@ function assessmentContext(inDetail, sub, code) {
   }
   return context;
 }
+function formatAssessmentInline(text) {
+  const tokens=/(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_)/g;
+  let html="", offset=0;
+  for(const match of text.matchAll(tokens)) {
+    const token=match[0];
+    const width=token.startsWith("**")||token.startsWith("__")?2:1;
+    const tag=token.charCodeAt(0)===96?"code":width===2?"strong":"em";
+    html+=escape(text.slice(offset,match.index))+"<"+tag+">"+escape(token.slice(width,-width))+"</"+tag+">";
+    offset=match.index+token.length;
+  }
+  return html+escape(text.slice(offset));
+}
+function formatAssessment(text) {
+  const lines=text.split(/\r?\n/);
+  const html=[];
+  const cells=line=>line.trim().replace(/^\||\|$/g,"").split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,"|"));
+  const divider=/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
+  const listItem=/^\s*(?:([-+*])|(\d+)[.)])\s+(\S.*)$/;
+  const heading=/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/;
+  const quote=/^\s*>\s?/;
+  const fence=/^\s*(?:\x60{3,}|~{3,})/;
+  const rule=/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+  const tableStart=index=>Boolean(lines[index]?.includes("|")&&divider.test(lines[index+1]||""));
+  const blockStart=(line,index)=>heading.test(line)||listItem.test(line)||quote.test(line)||fence.test(line)||rule.test(line)||tableStart(index);
+  for(let i=0;i<lines.length;) {
+    const line=lines[i];
+    if(!line.trim()){i++;continue;}
+    const title=line.match(heading);
+    if(title){
+      const level=Math.min(6,title[1].length+2);
+      html.push("<h"+level+">"+formatAssessmentInline(title[2])+"</h"+level+">");
+      i++;
+    }else if(fence.test(line)){
+      const marker=line.trim()[0], body=[];
+      i++;
+      while(i<lines.length&&!(fence.test(lines[i])&&lines[i].trim()[0]===marker))body.push(lines[i++]);
+      if(i<lines.length)i++;
+      html.push("<pre><code>"+escape(body.join("\n"))+"</code></pre>");
+    }else if(rule.test(line)){
+      html.push("<hr>");
+      i++;
+    }else if(tableStart(i)){
+      const header=cells(line), rows=[];
+      i+=2;
+      while(i<lines.length&&lines[i].includes("|")&&cells(lines[i]).length===header.length)rows.push(cells(lines[i++]));
+      const renderCells=(row,tag)=>row.map(value=>"<"+tag+">"+formatAssessmentInline(value)+"</"+tag+">").join("");
+      html.push('<div class="assessment-table"><table><thead><tr>'+renderCells(header,"th")+
+        "</tr></thead><tbody>"+rows.map(row=>"<tr>"+renderCells(row,"td")+"</tr>").join("")+"</tbody></table></div>");
+    }else if(quote.test(line)){
+      const body=[];
+      while(i<lines.length&&quote.test(lines[i]))body.push(formatAssessmentInline(lines[i++].replace(quote,"")));
+      html.push("<blockquote>"+body.join("<br>")+"</blockquote>");
+    }else if(listItem.test(line)){
+      const first=line.match(listItem), ordered=Boolean(first[2]), tag=ordered?"ol":"ul";
+      const start=ordered&&Number(first[2])!==1?' start="'+(Number(first[2])||1)+'"':"";
+      const items=[];
+      while(i<lines.length){
+        const item=lines[i].match(listItem);
+        if(!item||Boolean(item[2])!==ordered)break;
+        items.push("<li>"+formatAssessmentInline(item[3])+"</li>");
+        i++;
+      }
+      html.push("<"+tag+start+">"+items.join("")+"</"+tag+">");
+    }else{
+      const paragraph=[formatAssessmentInline(lines[i++].trim())];
+      while(i<lines.length&&lines[i].trim()&&!blockStart(lines[i],i))paragraph.push(formatAssessmentInline(lines[i++].trim()));
+      html.push("<p>"+paragraph.join("<br>")+"</p>");
+    }
+  }
+  return '<div class="assessment-copy">'+html.join("")+"</div>";
+}
 async function showAssessment() {
   const inDetail=view.page==="detail", sub=inDetail?view.detail:view.screen;
   const code=inDetail?view.ticker:"";
@@ -769,7 +851,7 @@ async function showAssessment() {
     if(!response.ok)throw Error("AI endpoint");
     const {text}=await response.json();
     if(typeof text!=="string" || !text.trim())throw Error("AI result");
-    if(request===assessmentRequest)out.textContent=text;
+    if(request===assessmentRequest)out.innerHTML=formatAssessment(text);
   }catch{
     if(request===assessmentRequest)out.textContent="Gemini belum bisa diakses. Konteks analisis tetap bisa disalin.";
   }
