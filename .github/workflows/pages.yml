@@ -1,4 +1,12 @@
 name: Data IHSG Pages
+
+runs-on: ubuntu-latest
+    services:
+      flaresolverr:
+        image: ghcr.io/flaresolverr/flaresolverr:latest
+        ports:
+          - 8191:8191
+
 on:
   push:
     branches: [main]
