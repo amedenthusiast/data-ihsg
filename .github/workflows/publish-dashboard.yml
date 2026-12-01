@@ -1,43 +1,148 @@
-name: Publish Dashboard from Snapshot
+name: Refresh Data and Publish Dashboard
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publish-dashboard.yml
   workflow_dispatch:
+    inputs:
+      report_urls:
+        description: 'Optional official IDX/KSEI report URLs, separated by spaces'
+        type: string
   schedule:
-    - cron: '0 17 * * *' # 00:00 WIB (UTC+7) the following day
+    - cron: '0 5,17 * * *' # 12:00 and 00:00 WIB (UTC+7)
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: data-ihsg-pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  refresh:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Check out the validated data snapshot
         uses: actions/checkout@v4
         with:
           ref: idx-data-snapshots
           path: .pages-snapshot
-          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - name: Assemble dashboard from the validated snapshot
         env:
           ASSESSMENT_ENDPOINT: ${{ vars.ASSESSMENT_ENDPOINT }}
-        run: python3 scripts/assemble_pages.py
+        run: python scripts/assemble_pages.py
+
+      - name: Restore previously validated public reports
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/idx-public-reports
+          key: idx-public-reports-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: idx-public-reports-v1-
+
+      - name: Fetch and validate public IDX and KSEI reports
+        env:
+          REPORT_URLS: ${{ inputs.report_urls }}
+        run: |
+          python -m pip install 'openpyxl==3.1.5' 'PyMuPDF==1.28.0'
+          python fetch_idx.py "$RUNNER_TEMP/idx-public-reports" "$RUNNER_TEMP/source-status.json" --links "$REPORT_URLS"
+
+      - name: Update dashboard data and record source periods
+        run: |
+          reports="$RUNNER_TEMP/idx-public-reports"
+          python build_data.py "$reports" site/dashboard.json.gz site/summary.json.gz \
+            --type-baseline snapshots/investor-type-baseline.json.gz
+          python market_data.py "$reports" site/market.json
+          python detail_data.py "$reports" site/details.json.gz
+          python - "$RUNNER_TEMP/source-status.json" <<'PY'
+          import gzip
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          site = Path("site")
+          sources = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          dashboard = json.loads(gzip.decompress((site / "dashboard.json.gz").read_bytes()))
+          details = json.loads(gzip.decompress((site / "details.json.gz").read_bytes()))
+          market = json.loads((site / "market.json").read_text(encoding="utf-8"))["rows"]
+          periods = {
+              "own5": dashboard["sources"].get("own5", {}).get("period"),
+              "own1": dashboard["sources"].get("own1", {}).get("period"),
+              "types": dashboard["sources"].get("screen", {}).get("period"),
+              "investor": " / ".join(details.get("periods", [])),
+              "balance": details.get("balancePeriod"),
+              "market": market[-1]["date"] if market else None,
+          }
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print("| Source | Access | New downloads | Period published |", file=summary)
+              print("| --- | --- | ---: | --- |", file=summary)
+              for key, status in sources.items():
+                  period = periods[key] or "—"
+                  print(f"| {key} | {status['state']} | {len(status['downloads'])} | {period} |", file=summary)
+                  if status["state"] != "ok":
+                      print(f"::warning::{key}: {status['state']}. Validated data through {period}.")
+          PY
+
+      - name: Check whether the report cache has content
+        id: report-cache
+        run: |
+          if find "$RUNNER_TEMP/idx-public-reports" -maxdepth 1 -type f -print -quit | grep -q .; then
+            echo 'has-reports=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save validated public reports for future runs
+        if: ${{ steps.report-cache.outputs.has-reports == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/idx-public-reports
+          key: idx-public-reports-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save the validated data snapshot if it changed
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          for file in dashboard.json.gz details.json.gz market.json summary.json.gz; do
+            cp "site/$file" ".pages-snapshot/$file"
+            git -C .pages-snapshot add -- "$file"
+          done
+          if git -C .pages-snapshot diff --cached --quiet; then
+            echo 'Validated data is unchanged.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git -C .pages-snapshot commit -m 'Refresh validated IDX and KSEI snapshots'
+          git -C .pages-snapshot push origin HEAD:refs/heads/idx-data-snapshots
+          echo 'Validated snapshot updated.' >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
+  deploy:
+    needs: refresh
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - uses: actions/deploy-pages@v4
         id: deployment

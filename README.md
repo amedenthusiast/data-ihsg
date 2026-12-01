@@ -17,17 +17,15 @@ Porsi lokal, asing, individu, dan kelompok ≥5% pada Screener menggunakan total
 
 ## Pembaruan GitHub Pages
 
-Pada **Settings → Pages**, pilih **GitHub Actions**. Atur repository variable `PAGES_ENABLED=true`. Workflow berjalan pukul **00.17 dan 08.17 WIB** serta setelah push ke `main`. Jika fitur AI Assessment dipakai, pertahankan variable `ASSESSMENT_ENDPOINT`.
+Pada **Settings → Pages**, pilih **GitHub Actions**. Workflow **Refresh Data and Publish Dashboard** dijadwalkan setiap hari pukul **00.00 dan 12.00 WIB** (`0 5,17 * * *` dalam UTC). Workflow juga berjalan saat konfigurasinya berubah di `main`. Jika fitur AI Assessment dipakai, pertahankan variable `ASSESSMENT_ENDPOINT`.
 
-Workflow menemukan tautan berkas publik dari [halaman kepemilikan IDX](https://www.idx.co.id/id/perusahaan-tercatat/data-kepemilikan-saham/), [halaman statistik IDX](https://www.idx.co.id/id/data-pasar/laporan-statistik/statistik), dan [Kepemilikan Efek KSEI](https://www.ksei.co.id/id/publikasi/data-dan-statistik/kepemilikan-efek). Pada **Actions → Data IHSG Pages → Run workflow**, parameter `report_urls` menerima tautan berkas resmi jika tautannya tidak ditemukan di halaman daftar.
+Workflow menemukan tautan berkas publik dari [halaman kepemilikan IDX](https://www.idx.co.id/id/perusahaan-tercatat/data-kepemilikan-saham/), [halaman statistik IDX](https://www.idx.co.id/id/data-pasar/laporan-statistik/statistik), dan [Kepemilikan Efek KSEI](https://www.ksei.co.id/id/publikasi/data-dan-statistik/kepemilikan-efek). Pada **Actions → Refresh Data and Publish Dashboard → Run workflow**, parameter `report_urls` menerima tautan berkas resmi jika tautannya tidak ditemukan di halaman daftar.
 
 Respons sementara seperti HTTP 429 dan 5xx dicoba ulang secara terbatas. HTTP 401/403, format yang ditolak, dan sumber yang belum ditemukan muncul di log serta ringkasan run. Snapshot awal di `snapshots/` disusun dari salinan laporan resmi. Versi tervalidasi berikutnya disimpan di branch `idx-data-snapshots` agar deployment berikutnya mempertahankan data saat sumber tidak dapat dibaca. Cek **Periode terbit** pada ringkasan run untuk membedakan publikasi sukses dari pembaruan data.
 
-## Sumber Google Drive untuk Custom Screener
+## Custom Screener
 
-Unggah file `Data IHSG.xlsx` yang sebenarnya. Bagikan sebagai **Viewer** ke service account Google Cloud dan aktifkan Drive API. Untuk autentikasi GitHub Actions, konfigurasi [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) untuk repositori ini, batasi ke branch `main`, dan isi variables `WORKBOOK_FILE_ID`, `GOOGLE_WIF_PROVIDER`, dan `GOOGLE_SERVICE_ACCOUNT`.
-
-Workflow mengunduh workbook ke direktori sementara dan membaca definisi kriteria di tab Screener. Nilai yang ditampilkan di situs berasal dari snapshot historis yang sudah dipublikasikan. Jika koneksi Drive gagal, workflow memakai daftar kriteria terakhir.
+Workflow mempertahankan snapshot Custom Screener dari workbook. Kriteria berbasis laporan Tipe Investor IDX mengikuti hasil pengambilan laporan.
 
 Untuk memperbarui ekstrak dari Excel lokal:
 
