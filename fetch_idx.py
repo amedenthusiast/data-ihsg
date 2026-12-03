@@ -42,9 +42,9 @@ REPORTS = {
 KEEP = {"own5": 1, "own1": 2, "types": 2, "investor": 2, "market": 10, "balance": 12}
 
 SESSION = requests.Session(impersonate="chrome")
+CF_SESSION = None  # Session khusus tanpa impersonate agar User-Agent persis sama dengan FlareSolverr
 if os.environ.get("PROXY_URL"):
     SESSION.proxies = {"http": os.environ["PROXY_URL"], "https": os.environ["PROXY_URL"]}
-CF_USER_AGENT = None
 
 
 class HTTPStatusError(Exception):
@@ -90,8 +90,6 @@ def request_headers(url):
         "Accept-Language": "id-ID, id;q=0.9, en;q=0.8",
         "Referer": f"{parsed.scheme}://{parsed.netloc}/id",
     }
-    if CF_USER_AGENT:
-        headers["User-Agent"] = CF_USER_AGENT
     return headers
 
 
@@ -103,28 +101,44 @@ def describe_error(error):
 
 
 def solve_cloudflare(url):
-    global CF_USER_AGENT
-    try:
-        res = requests.post(
-            FLARESOLVERR_URL,
-            json={"cmd": "request.get", "url": url, "maxTimeout": 60000},
-            timeout=65,
-        ).json()
-    except Exception:
+    global CF_SESSION
+    # Tunggu sebentar jika container flaresolverr baru saja menyala
+    last_err = None
+    res = None
+    for _ in range(3):
+        try:
+            resp = requests.post(
+                FLARESOLVERR_URL,
+                json={"cmd": "request.get", "url": url, "maxTimeout": 60000},
+                timeout=65,
+            )
+            res = resp.json()
+            break
+        except Exception as exc:
+            last_err = exc
+            time.sleep(3)
+
+    if res is None:
+        print(f"[FlareSolverr unreachable] {last_err}")
         return None
     if res.get("status") != "ok":
+        print(f"[FlareSolverr failed] {res.get('message')}")
         return None
+
     solution = res["solution"]
+    # Buat session baru TANPA impersonate agar User-Agent & Sec-Ch-Ua tidak ditimpa curl_cffi
+    sess = requests.Session()
+    if os.environ.get("PROXY_URL"):
+        sess.proxies = {"http": os.environ["PROXY_URL"], "https": os.environ["PROXY_URL"]}
     for cookie in solution.get("cookies", []):
-        SESSION.cookies.set(
+        sess.cookies.set(
             cookie["name"],
             cookie["value"],
             domain=cookie.get("domain", ".idx.co.id"),
             path=cookie.get("path", "/"),
         )
-    if solution.get("userAgent"):
-        CF_USER_AGENT = solution["userAgent"]
-        SESSION.headers["User-Agent"] = CF_USER_AGENT
+    sess.headers["User-Agent"] = solution["userAgent"]
+    CF_SESSION = sess
     return solution.get("response", "").encode("utf-8")
 
 
@@ -133,16 +147,16 @@ def get(url):
     for attempt in range(3):
         time.sleep(random.uniform(1.0, 2.5))
         delay = 2 ** attempt
+        active_session = CF_SESSION or SESSION
         try:
-            response = SESSION.get(url, headers=request_headers(url), timeout=25, allow_redirects=True)
+            response = active_session.get(url, headers=request_headers(url), timeout=25, allow_redirects=True)
             if origin(response.url) != expected_host:
                 raise ValueError("Report redirected outside the publisher")
             if response.status_code == 403 and response.headers.get("cf-mitigated", "").lower() == "challenge":
                 solved = solve_cloudflare(url)
                 if solved is not None:
-                    # Jika yang diminta adalah berkas biner (.xlsx/.pdf), ulangi request dengan cookie baru
                     if Path(urlsplit(url).path.lower()).suffix in {".xlsx", ".pdf", ".zip"}:
-                        response = SESSION.get(url, headers=request_headers(url), timeout=25, allow_redirects=True)
+                        response = CF_SESSION.get(url, headers=request_headers(url), timeout=25, allow_redirects=True)
                     else:
                         if len(solved) > MAX_BYTES:
                             raise ValueError("Response exceeds size limit")
