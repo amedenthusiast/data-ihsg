@@ -1,0 +1,39 @@
+name: Publish AI Assessment Update
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/deploy-assessment.yml]
+permissions:
+  contents: read
+concurrency:
+  group: data-ihsg-pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: ${{ github.event.head_commit.message == 'Update AI Assessment prompt and presentation' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: idx-data-snapshots
+          path: .pages-snapshot
+          persist-credentials: false
+      - name: Assemble Pages using the validated snapshot
+        env:
+          ASSESSMENT_ENDPOINT: ${{ vars.ASSESSMENT_ENDPOINT }}
+        run: python3 scripts/assemble_pages.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deployment
