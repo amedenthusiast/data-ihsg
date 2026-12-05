@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from openpyxl import load_workbook
+from ownership_history import remember, remember_shareholders, remember_types
 
 def number(value):
     if value is None or isinstance(value, bool):
@@ -237,6 +238,9 @@ def attach_type_history(summary, candidates):
 def build(folder, dashboard, summaries, type_baseline=None):
     payload = load_snapshot(dashboard, {"sources": {}})
     summary = load_snapshot(summaries, {"stocks": {}})
+    remember_shareholders(payload)
+    remember_types(summary)
+    type_history = summary["typeHistory"]
     reports = files(folder, "peng-????-??-??-*-lima-persen.xlsx")
     if reports:
         path = reports[-1]
@@ -283,6 +287,11 @@ def build(folder, dashboard, summaries, type_baseline=None):
             update(payload, "screen", screen, [period])
             summary = {"period": period, "stocks": stocks}
     attach_type_history(summary, candidates)
+    summary["typeHistory"] = type_history
+    for date, positions in candidates:
+        remember(type_history, date, positions)
+    remember_types(summary)
+    remember_shareholders(payload)
     store_snapshot(dashboard, payload)
     store_snapshot(summaries, summary)
     print({key: len(payload.get(key, [])) for key in ("own5", "own1", "screen")})
@@ -300,4 +309,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

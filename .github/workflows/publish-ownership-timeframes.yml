@@ -1,0 +1,56 @@
+name: Publish Ownership Timeframes
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-ownership-timeframes.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-ihsg-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: idx-data-snapshots
+          path: .pages-snapshot
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore history from validated snapshots
+        run: |
+          python -m pip install 'openpyxl==3.1.5'
+          python scripts/backfill_ownership_history.py .pages-snapshot
+      - name: Save restored history
+        working-directory: .pages-snapshot
+        run: |
+          git add -- dashboard.json.gz details.json.gz summary.json.gz
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Restore validated ownership history for dashboard timeframes'
+          git push origin HEAD:refs/heads/idx-data-snapshots
+      - name: Assemble GitHub Pages
+        env:
+          ASSESSMENT_ENDPOINT: ${{ vars.ASSESSMENT_ENDPOINT }}
+        run: python scripts/assemble_pages.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deployment

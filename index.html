@@ -234,6 +234,27 @@ const metrics = {
 };
 let market = [];
 const owners = {own5:[],own1:[]};
+let ownershipHistory={}, investorHistory={}, typeHistory={};
+const ownershipRanges={};
+const ownershipTimeframes={ "1M":"1M", "3M":"3M", "6M":"6M", "9M":"9M", YTD:"YTD", "1Y":"1Y" };
+const ownershipRange=source=>ownershipRanges[source]||"1M";
+function ownershipBaseline(latest, dates, range) {
+  if(!latest)return "";
+  const [year,month]=latest.split("-").map(Number);
+  const offset=range==="1Y"?12:Number.parseInt(range,10);
+  const target=range==="YTD"?year-1+"-12":
+    new Date(Date.UTC(year,month-1-offset,1)).toISOString().slice(0,7);
+  return dates.filter(day=>day&&day<latest&&day.startsWith(target)).sort().at(-1)||"";
+}
+function rangeControl(source) {
+  return '<label>Timeframe '+select("ownership-range-"+source,ownershipTimeframes,ownershipRange(source),"Ownership timeframe")+"</label>";
+}
+function comparisonCaption(source, latest, baseline) {
+  if(!latest)return '<p class="stamp">No report available.</p>';
+  const current=dateLabel(latest);
+  if(baseline)return '<p class="stamp">Comparison: '+dateLabel(baseline)+" – "+current+"</p>";
+  return '<p class="stamp">Current report: '+current+" · No "+ownershipRange(source)+" comparison available.</p>";
+}
 let catalogue = [];
 let screenRows = [];
 let customRows = [];
@@ -653,24 +674,61 @@ function shareholderSummary(allRows, visibleRows, changeLabel, unit, period) {
   </div>`;
 }
 const stakeChange=row=>Number.isFinite(row[4])&&Number.isFinite(row[5])?row[4]-row[5]:null;
-function filteredOwners(source, code = "") {
+const previousPosition=row=>[...row.slice(0,4),row[5],row[8]];
+const currentPosition=row=>[...row.slice(0,4),row[4],row[7]];
+const disclosed=row=>row[4]>0||row[5]>0;
+const ownerIdentity=([ticker,name,origin])=>JSON.stringify([ticker,name.trim().replace(/\s+/g," ").toUpperCase(),origin]);
+const ownerComparisons={};
+function ownershipComparison(source) {
+  const range=ownershipRange(source);
+  const [prior,latest]=String(sources[source]?.period||"").split(" / ");
+  if(!latest)return {latest:prior,baseline:"",rows:owners[source]};
+  const cacheKey=source+":"+range;
+  if(ownerComparisons[cacheKey])return ownerComparisons[cacheKey];
+  const history=ownershipHistory[source]||{};
+  const baseline=ownershipBaseline(latest,[prior,...Object.keys(history)],range);
+  if(baseline===prior)return {latest,baseline,rows:owners[source]};
+  const before=baseline?(history[baseline]||owners[source].map(previousPosition).filter(disclosed)):[];
+  const after=owners[source].map(currentPosition).filter(disclosed);
+  const group=rows=>{
+    const positions=new Map();
+    for(const row of rows){
+      const key=ownerIdentity(row);
+      if(!positions.has(key))positions.set(key,[]);
+      positions.get(key).push(row);
+    }
+    return positions;
+  };
+  const old=group(before), current=group(after);
+  const row=(now,was,status)=>[...(now||was).slice(0,4),now?.[4]??null,was?.[4]??null,status,now?.[5]??null,was?.[5]??null];
+  const rows=[...new Set([...current.keys(),...old.keys()])].flatMap(key=>{
+    const recent=current.get(key)||[], previous=old.get(key)||[];
+    if(recent.length>1||previous.length>1){
+      return [...recent.map(value=>row(value,null,"—")),...previous.map(value=>row(null,value,"—"))];
+    }
+    return [row(recent[0],previous[0],!baseline?"—":recent.length?previous.length?"Existing":"New":"Exited")];
+  });
+  return ownerComparisons[cacheKey]={latest,baseline,rows};
+}
+function filteredOwners(source, code = "", allRows=ownershipComparison(source).rows) {
   const search = view.ownerSearch.trim().toLowerCase();
-  return owners[source].filter(row =>
+  return allRows.filter(row =>
     (!code || row[0] === code) &&
     (!search || (row[0]+" "+row[1]).toLowerCase().includes(search)) &&
     (!view.origin || row[2] === view.origin) && (!view.status || row[6] === view.status));
 }
 const ownershipHeaders=["No.","Ticker","Shareholder","Origin","Category","Previous Shares","Current Shares","Previous Stake","Current Stake","1M Change","Status"];
 function ownership(source, code = "") {
-  const rows = filteredOwners(source,code);
+  const comparison=ownershipComparison(source);
+  const rows = filteredOwners(source,code,comparison.rows);
   const change=stakeChange;
-  const changeLabel=source==="own1"?"1M Change":"Report Change";
+  const changeLabel="Stake Change";
   const headers=ownershipHeaders.map((header,i)=>i===9?changeLabel:header);
   const sort=tableSorts.get(source);
   const raw=row=>[null,row[0],row[1],row[2],row[3],row[8],row[7],row[5],row[4],change(row),row[6]];
   const sorted = rows.slice().sort((a,b)=>sort?compare(raw(a)[headers.indexOf(sort.key)],raw(b)[headers.indexOf(sort.key)],sort.order):
     code?(b[4]??-1)-(a[4]??-1):Math.abs(change(b)??0)-Math.abs(change(a)??0));
-  const filters = `<div class="controls"><input data-field="ownerSearch" value="${escape(view.ownerSearch)}" aria-label="Search shareholders or tickers" placeholder="Search shareholders or tickers">
+  const filters = `<div class="controls">${rangeControl(source)}<input data-field="ownerSearch" value="${escape(view.ownerSearch)}" aria-label="Search shareholders or tickers" placeholder="Search shareholders or tickers">
     ${select("origin",{"":"All origins",Lokal:"Local",Asing:"Foreign"},view.origin,"Investor origin")}
     ${select("status",{"":"All statuses",New:"New",Existing:"Existing",Exited:"Exited"},view.status,"Ownership status")}
     <button data-action="apply">Search</button><span class="stamp">${rows.length} positions</span></div>`;
@@ -685,11 +743,11 @@ function ownership(source, code = "") {
       mark(change(row),change(row)===null?"—":pp(change(row))+" pp"),mark(row[6]==="New"?1:row[6]==="Exited"?-1:0,escape(row[6]))])),source);
   const term=view.ownerSearch.trim().toUpperCase();
   const selectedCode=code||(/^[A-Z0-9]{4}$/.test(term)&&rows.some(row=>row[0]===term)?term:"");
-  const summary=selectedCode?shareholderSummary(owners[source].filter(row=>row[0]===selectedCode),
-    rows.filter(row=>row[0]===selectedCode),source==="own1"?"1M Ownership Change":"Ownership Change Between Reports",view.shareholderUnit,sources[source]?.period):
+  const period=[comparison.baseline,comparison.latest].filter(Boolean).join(" / ");
+  const summary=selectedCode?shareholderSummary(comparison.rows.filter(row=>row[0]===selectedCode),
+    rows.filter(row=>row[0]===selectedCode),"Ownership Change",view.shareholderUnit,period):
     '<p class="stamp">Search an exact ticker to see its ownership concentration and movements.</p>';
-  const period=sources[source]?.period;
-  const caption=period?`<p class="stamp">Report period: ${escape(period)}</p>`:"";
+  const caption=comparisonCaption(source,comparison.latest,comparison.baseline);
   return panel("Shareholders "+(source==="own5"?"≥5%":"≥1%")+(selectedCode?" · "+escape(selectedCode):""),source,
     caption+filters+summary+ownershipModule("Shareholder Details",options+paging+grid));
 }
@@ -728,14 +786,29 @@ function balances(stock) {
     '<p class="empty">No data available for this ticker.</p>');
 }
 function investorRows(code) {
-  const data=investorByTicker[code]||[];
+  const reported=investorByTicker[code]||[];
+  const [prior,latest]=String(sources.investor?.period||"").split(" / ");
+  const baseline=ownershipBaseline(latest,[prior,...Object.keys(investorHistory)].filter(Boolean),ownershipRange("investor"));
+  const history=baseline?investorHistory[baseline]?.[code]:null;
+  const current=reported.length?reported.map(([origin,label,,shares])=>[origin,label,shares]):investorHistory[latest]?.[code]||[];
+  let data=reported;
+  if(!baseline||baseline!==prior||!reported.length){
+    const key=row=>JSON.stringify(row.slice(0,2));
+    const before=new Map((history||[]).map(row=>[key(row),row]));
+    const after=new Map(current.map(row=>[key(row),row]));
+    data=[...new Set([...after.keys(),...before.keys()])].map(id=>{
+      const [origin,label]=after.get(id)||before.get(id);
+      return [origin,label,history?before.get(id)?.[2]??0:null,after.get(id)?.[2]??0];
+    });
+  }
   const total=i=>data.reduce((a,row)=>a+row[i],0);
-  const prior=total(2),current=total(3);
-  return data.map(([origin,label,old,now])=>{
-    const before=prior>0?old*100/prior:null;
-    const after=current>0?now*100/current:null;
-    return [origin,label,old,now,now-old,before,after,before==null||after==null?null:after-before];
+  const previousTotal=total(2),currentTotal=total(3);
+  const rows=data.map(([origin,label,old,now])=>{
+    const before=previousTotal>0?old*100/previousTotal:null;
+    const after=currentTotal>0?now*100/currentTotal:null;
+    return [origin,label,old,now,old==null?null:now-old,before,after,before==null||after==null?null:after-before];
   });
+  return {rows,latest,baseline:previousTotal>0?baseline:""};
 }
 function classificationTiles(items,period,width=280,height=150) {
   const tiles=[];
@@ -762,9 +835,9 @@ function classificationTiles(items,period,width=280,height=150) {
     <ol class="treemap-key">${items.map(({label,origin,value,pct:share},i)=>`<li ${chartDetail([period,origin+" · "+label,pct(share),exactShares(value)])}><b>${i+1}</b><span>${escape(label)}</span><span>${pct(share)} · ${compactShares(value)}</span></li>`).join("")}</ol>`;
 }
 function investorDetail(code) {
-  const data=investorRows(code);
-  const period=sources.investor?.period;
-  const controls=`<div class="controls">${select("investorOrigin",{"":"All origins",Local:"Local",Foreign:"Foreign"},view.investorOrigin,"Investor origin")}</div>`;
+  const {rows:data,latest,baseline}=investorRows(code);
+  const period=[baseline,latest].filter(Boolean).join(" / ");
+  const controls=`<div class="controls">${rangeControl("investor")}${select("investorOrigin",{"":"All origins",Local:"Local",Foreign:"Foreign"},view.investorOrigin,"Investor origin")}</div>`;
   if(!data.length)return panel("IDX Investor Classification",null,controls+'<p class="empty">No data available for this ticker.</p>');
   const rows=data.filter(row=>!view.investorOrigin||row[0]===view.investorOrigin);
   const total=data.reduce((sum,row)=>sum+row[3],0);
@@ -776,8 +849,8 @@ function investorDetail(code) {
   const cards=metricCards([...["Local","Foreign"].map(origin=>{
     const entries=data.filter(row=>row[0]===origin);
     const current=entries.reduce((sum,row)=>sum+row[3],0);
-    const change=entries.reduce((sum,row)=>sum+row[4],0);
-    return [origin+" Ownership",compactShares(current),(total?pct(100*current/total):"—")+" · "+signedValue(change,compactShares)+" shares"];
+    const change=baseline?entries.reduce((sum,row)=>sum+row[4],0):null;
+    return [origin+" Ownership",compactShares(current),(total?pct(100*current/total):"—")+(change===null?"":" · "+signedValue(change,compactShares)+" shares")];
   }),...[["Largest Increase",1],["Largest Decrease",-1]].map(([label,direction])=>{
     const row=extrema(direction);
     return [label,row?signedValue(delta(row),formatter):"—",row?row[0]+" "+row[1]:"",row?(direction>0?"positive":"negative"):""];
@@ -804,9 +877,9 @@ function investorDetail(code) {
   const maxPP=Math.max(0,...rows.map(row=>Math.abs(row[7]??0)));
   const grid=table(headers,entries.map(([label,origin,before,after,change,prior,current,ppChange,relative])=>[
     escape(label),escape(origin),integer(before),integer(after),heatValue(change,signedValue(change,integer),maxShares),
-    pct(prior),pct(current),heatValue(ppChange,pp(ppChange)+" pp",maxPP),signedValue(relative,pct)
+    pct(prior),pct(current),heatValue(ppChange,Number.isFinite(ppChange)?pp(ppChange)+" pp":"—",maxPP),signedValue(relative,pct)
   ]),id,headers);
-  return panel("IDX Investor Classification",null,(period?`<p class="stamp">Report period: ${escape(period)}</p>`:"")+controls+cards+
+  return panel("IDX Investor Classification",null,comparisonCaption("investor",latest,baseline)+controls+cards+
     `<div class="ownership-grid">${ownershipModule("Ownership Composition",composition?`<div class="composition-pair">${composition}</div>`:'<p class="empty">No current holdings for this selection.</p>')}
     ${ownershipModule("Ownership Movement",movementBars(rows.map(row=>[row[0]+" · "+row[1],delta(row),null,[period,row[0]+" · "+row[1],
       "Current: "+pct(row[6])+" · "+exactShares(row[3]),"Previous: "+pct(row[5])+" · "+exactShares(row[2]),
@@ -894,10 +967,17 @@ function stockSummary(stock) {
   return panel("Share Ownership · IDX",null,`<div class="summary-grid"><dl>${metrics.map(([label,value])=>
     `<dt>${escape(label)}</dt><dd>${value}</dd>`).join("")}</dl></div>`);
 }
+function investorTypeComparison(code) {
+  const baseline=ownershipBaseline(investorTypePeriod,
+    [previousInvestorTypePeriod,...Object.keys(typeHistory)],ownershipRange("types"));
+  const previous=baseline?(typeHistory[baseline]?.[code]||
+    (baseline===previousInvestorTypePeriod?previousInvestorTypes[code]:null)):null;
+  return {baseline:previous?baseline:"",previous};
+}
 function typeDetail(code) {
   const types=summaries[code]?.types;
-  if(!types)return panel("Ownership by Investor Type",null,"No data available for this stock.");
-  const previous=previousInvestorTypes[code];
+  if(!types)return panel("Ownership by Investor Type",null,rangeControl("types")+'<p class="empty">No data available for this ticker.</p>');
+  const {baseline,previous}=investorTypeComparison(code);
   const labels=[...new Set([...Object.keys(investorCategories),...Object.keys(types.DOMESTIC)])]
     .filter(label=>Object.hasOwn(types.DOMESTIC,label));
   const flatten=(groups,label)=>[...(groups.DOMESTIC[label]||[null,null]),...(groups.FOREIGN[label]||[null,null])];
@@ -914,18 +994,17 @@ function typeDetail(code) {
   const formatter=view.typeMetric==="relative"?pct:view.typeMetric==="pp"?v=>format(v)+" pp":compactShares;
   const visible=rows.filter(([label,current,prior])=>(!view.typeCategory||label===view.typeCategory)&&indices.some(i=>current[i]||prior[i]));
   const filteredSum=(values,selection)=>selection.reduce((total,i)=>total+(values[i]??0),0);
-  const context=investorTypePeriod?`<p class="stamp">Current report: ${escape(dateLabel(investorTypePeriod))}${previousInvestorTypePeriod?
-    " · Previous report: "+escape(dateLabel(previousInvestorTypePeriod)):""}</p>`:"";
+  const context=comparisonCaption("types",investorTypePeriod,baseline);
   const cards=metricCards([["Local ownership",pct(share(sum(rows.map(row=>row[1]),local)))],
     ["Foreign ownership",pct(share(sum(rows.map(row=>row[1]),foreign)))],
-    ...[["Local 1M Δ",local],["Foreign 1M Δ",foreign]].map(([label,group])=>{
+    ...[["Local Change",local],["Foreign Change",foreign]].map(([label,group])=>{
       const value=previous?sum(rows.map(row=>row[1]),group)-sum(rows.map(row=>row[2]),group):null;
       return [label,signedValue(value,compactShares),"Shares",value?tone(value):""];
     })]);
   const positionFormat=view.typeDisplay==="pct"?pct:compactShares;
   const position=value=>view.typeDisplay==="pct"?share(value):value;
   const currentDate=investorTypePeriod?dateLabel(investorTypePeriod):"";
-  const previousDate=previousInvestorTypePeriod?dateLabel(previousInvestorTypePeriod):"";
+  const previousDate=baseline?dateLabel(baseline):"";
   const composition=visible.map(([label,current])=>{
     const values=[filteredSum(current,indices.filter(i=>i<2)),filteredSum(current,indices.filter(i=>i>=2))];
     return [investorTypeLabel(label),...values.map(value=>position(value)??0),values.map((value,i)=>[currentDate,(i===0?"Local":"Foreign")+" · "+investorTypeLabel(label),pct(share(value)),exactShares(value)])];
@@ -939,7 +1018,7 @@ function typeDetail(code) {
       "Current: "+pct(share(after))+" · "+exactShares(after),"Previous: "+pct(priorTotal?100*before/priorTotal:null)+" · "+exactShares(before),
       "Change: "+signedValue(delta,formatter)]]];
   }));
-  const headers=["Investor type",...indices.flatMap(i=>[buckets[i],buckets[i]+" 1M Δ"])];
+  const headers=["Investor type",...indices.flatMap(i=>[buckets[i],buckets[i]+" Change"])];
   const id="investor-types",sort=tableSorts.get(id);
   const tableRows=visible.map(([label,current,prior])=>({label,current,prior,deltas:current.map((value,i)=>change(prior[i],value))}));
   if(sort){
@@ -953,14 +1032,14 @@ function typeDetail(code) {
       Number.isFinite(deltas[i])?`<span title="Previous: ${integer(prior[i])} shares">${heatValue(deltas[i],signedValue(deltas[i],formatter),maximum)}</span>`:"—"])
   ]),id,headers);
   const controls=`<div class="controls">
-    ${select("typeOrigin",{"":"All origins",Local:"Local",Foreign:"Foreign"},view.typeOrigin,"Investor origin")}
+    ${rangeControl("types")}${select("typeOrigin",{"":"All origins",Local:"Local",Foreign:"Foreign"},view.typeOrigin,"Investor origin")}
     ${select("typeBucket",{"":"All thresholds","0":"<5%","1":"≥5%"},view.typeBucket,"Ownership threshold")}
     ${select("typeCategory",{"":"All types",...Object.fromEntries(labels.map(label=>[label,investorTypeLabel(label)]))},view.typeCategory,"Investor type")}</div>`;
   return panel("Ownership by Investor Type · IDX",null,context+controls+cards+
     `<div class="ownership-grid">${ownershipModule("Current Ownership",composition.length?ownershipMix(composition,positionFormat):'<p class="empty">No holdings for this selection.</p>',
       select("typeDisplay",{shares:"Shares",pct:"Ownership (%)"},view.typeDisplay,"Current ownership units"))}
-    ${ownershipModule("Monthly Ownership Change",previous?movementBars(movement,formatter):'<p class="empty">Previous-month data is unavailable for this ticker.</p>',
-      select("typeMetric",{shares:"Shares",pp:"Percentage points",relative:"Relative (%)"},view.typeMetric,"Monthly change units"))}</div>`+
+    ${ownershipModule("Ownership Change",previous?movementBars(movement,formatter):'<p class="empty">No comparable report for this ticker and timeframe.</p>',
+      select("typeMetric",{shares:"Shares",pp:"Percentage points",relative:"Relative (%)"},view.typeMetric,"Ownership change units"))}</div>`+
     ownershipModule("Detailed Ownership Table",grid));
 }
 function render(focusField) {
@@ -1055,11 +1134,12 @@ function stockAssessment(code) {
   const stock=screenRows.find(row=>row.code===code)||{};
   const summary=summaries[code]||{};
   const balance=balanceRows(code);
-  const investor=investorRows(code);
+  const {rows:investor,latest,baseline}=investorRows(code);
+  const typeComparison=investorTypeComparison(code);
   return {
     summary:{source:sources.screen,name:stock.name,values:Object.fromEntries(Object.entries(summary).filter(([key])=>key!=="types")),
       units:"Porsi kepemilikan pada ringkasan berskala 0–1. Perubahan porsi asing dalam poin persentase."},
-    ownershipByInvestorType:{source:sources.screen,units:"Lembar saham tanpa warkat; setiap pasangan berisi <5% dan ≥5% menurut kategori laporan IDX.",values:summary.types,period:investorTypePeriod,previousPeriod:previousInvestorTypePeriod,previousValues:previousInvestorTypes[code]},
+    ownershipByInvestorType:{source:sources.screen,units:"Lembar saham tanpa warkat; setiap pasangan berisi <5% dan ≥5% menurut kategori laporan IDX.",values:summary.types,period:investorTypePeriod,timeframe:ownershipRange("types"),previousPeriod:typeComparison.baseline,previousValues:typeComparison.previous},
     balancePosition:{source:sources.balance, categories:balanceLabels,
       columns:["date","sharesByCategory","percentageByCategory"],
       changeColumns:["category","changeShares","changePP"],
@@ -1067,7 +1147,7 @@ function stockAssessment(code) {
       latestPeriod:balanceComparison(balance.at(-2),balance.at(-1)),
       rows:balance.map(({date,raw,values})=>
         [date,raw,values.map(value=>Number.isFinite(value)?Number(value.toFixed(4)):null)])},
-    investorClassificationBEI:{source:sources.investor,
+    investorClassificationBEI:{source:{...sources.investor,period:[baseline,latest].filter(Boolean).join(" / ")},timeframe:ownershipRange("investor"),
       columns:["origin","type","previousShares","currentShares","changeShares","previousPct","currentPct","changePP"],
       rows:investor.map(([origin,...row])=>[origin,...row.map((value,i)=>i>=4&&Number.isFinite(value)?Number(value.toFixed(4)):value)])}
   };
@@ -1134,8 +1214,11 @@ function assessmentContext(inDetail, sub, code) {
     note:"Satuan porsi 0–100. Kurangkan currentPct dan previousPct untuk perubahan poin persentase. Nilai null berarti tidak tersedia. New dan Exited merujuk pada perubahan cakupan laporan, bukan bukti transaksi. Jangan menjumlahkan posisi 5% dan 1%.",
   };
   for(const source of ["own5","own1"]) {
-    const rows=inDetail?owners[source].filter(row=>row[0]===code):owners[source];
+    const comparison=ownershipComparison(source);
+    const rows=inDetail?comparison.rows.filter(row=>row[0]===code):comparison.rows;
     const {data,candidates}=assessmentOwnership(source,rows,shortlist);
+    data.source={...data.source,period:[comparison.baseline,comparison.latest].filter(Boolean).join(" / ")};
+    data.timeframe=ownershipRange(source);
     if(!inDetail&&sub===source){
       const filtered=filteredOwners(source);
       data.activeFilter={search:view.ownerSearch,origin:view.origin,status:view.status,matchingPositions:filtered.length};
@@ -1306,6 +1389,10 @@ async function showAssessment() {
 }
 function changeField(field,value) {
   view.offset = 0;
+  if(field.startsWith("ownership-range-")){
+    ownershipRanges[field.slice("ownership-range-".length)]=value;
+    return;
+  }
   if(field==="metric"||field==="order")tableSorts.delete("screener");
   const [,rulePart,ruleIndex] = field.split("-");
   if (field === "preset") {
@@ -1442,6 +1529,9 @@ async function loadDashboard() {
     }));
     const [data,marketData,detailsData,summaryData]=documents;
     market=marketData.rows;
+    ownershipHistory=data.ownershipHistory||{};
+    investorHistory=detailsData.investorHistory||{};
+    typeHistory=summaryData.typeHistory||{};
     owners.own5=data.own5 || [];
     owners.own1=data.own1 || [];
     const officialCatalogue=data.catalogue || [];

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from build_data import files, number, read_xlsx
+from ownership_history import remember_classification
 
 
 CATEGORIES = "CP PF IB ID MF OT SC FD IS".split()
@@ -73,6 +74,9 @@ def main():
     args=p.parse_args()
     old=json.loads(gzip.decompress(args.output.read_bytes())) if args.output.exists() else {}
     data=old.copy()
+    if "investorHistory" in old:
+        data["investorHistory"] = old["investorHistory"].copy()
+    remember_classification(old, data)
     groups=balance(args.folder)
     investor_rows,periods=investor(args.folder)
     stamp=datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -88,6 +92,7 @@ def main():
             data.update(balance=groups,balanceUpdate=stamp,balancePeriod=all_days[-1])
     if investor_rows and periods[-1] >= (old.get("periods") or [""])[-1] and (investor_rows,periods)!=(old.get("investor"),old.get("periods")):
         data.update(investor=investor_rows,periods=periods,investorUpdate=stamp)
+    remember_classification(data)
     if data!=old:
         temporary=args.output.with_suffix(".tmp")
         temporary.write_bytes(gzip.compress(json.dumps(data,separators=(",",":")).encode(),mtime=0))
