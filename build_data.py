@@ -160,12 +160,16 @@ def investor_type(path):
 def monthly(root, suffix, read):
     paths = {p.name: p for p in files(root, f"peng-????-??-*-{suffix}.xlsx")}
     reports = {}
-    if suffix == "tipe":
-        paths = {name[5:12]: (name, path) for name, path in sorted(paths.items())}
-        latest = [paths[month] for month in sorted(paths)[-2:]]
-    else:
-        latest = sorted(paths.items())[-2:]
-    for name, path in latest:
+    by_month = {}
+    for name, path in paths.items():
+        month = name[5:12]
+        revision = int(name[13:].split("-", 1)[0])
+        previous = by_month.get(month)
+        if previous is None or revision > previous[0]:
+            by_month[month] = (revision, path)
+    for month in sorted(by_month)[-14:]:
+        _, path = by_month[month]
+        name = path.name
         period, rows = read(path)
         if period[:7] != name[5:12]:
             raise ValueError(f"Reporting month disagrees with filename: {name}")
@@ -249,8 +253,11 @@ def build(folder, dashboard, summaries, type_baseline=None):
             raise ValueError(f"Reporting day disagrees with filename: {path.name}")
         update(payload, "own5", rows, dates)
     reports = monthly(folder, "satu-persen", ownership1)
-    if len(reports) == 2:
-        (before, older), (after, newer) = reports
+    ownership_history = payload.setdefault("ownershipHistory", {}).setdefault("own1", {})
+    for date, positions in reports:
+        remember(ownership_history, date, [[key[0], *position] for key, position in sorted(positions.items())])
+    if len(reports) >= 2:
+        (before, older), (after, newer) = reports[-2:]
         update(payload, "own1", ownership_changes(older, newer), [before, after])
     reports = monthly(folder, "tipe", investor_type)
     candidates = []
@@ -263,7 +270,7 @@ def build(folder, dashboard, summaries, type_baseline=None):
     candidates.extend((date, {code: value["types"] for code, value in values.items()}) for date, values in reports)
     if reports:
         period, records = reports[-1]
-        earlier = reports[0][1] if len(reports) == 2 and reports[0][0][:7] == preceding_month(period) else {}
+        earlier = reports[-2][1] if len(reports) >= 2 and reports[-2][0][:7] == preceding_month(period) else {}
         if fresh(payload, "screen", [period]):
             names = {row["code"]: row["name"] for row in payload.get("screen", [])}
             names.update(issuer_names(folder))

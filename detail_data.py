@@ -7,8 +7,8 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from build_data import files, number, read_xlsx
-from ownership_history import remember_classification
+from build_data import files, monthly, number, read_xlsx
+from ownership_history import remember, remember_classification
 
 
 CATEGORIES = "CP PF IB ID MF OT SC FD IS".split()
@@ -49,12 +49,17 @@ def classification_report(path):
     return dates.pop(), rows
 
 
-def investor(root):
-    matches = {p.name:p for p in files(root,"peng-????-??-*-klasifikasi.xlsx")}
-    snapshots = [classification_report(path) for path in sorted(matches.values(), key=lambda p: p.name)[-2:]]
-    if len(snapshots)!=2 or snapshots[0][0]>=snapshots[1][0]:
-        return {},[]
-    (prior,old),(current,new)=snapshots
+def investor(root, history):
+    snapshots = monthly(root, "klasifikasi", classification_report)
+    for date, positions in snapshots:
+        rows = {
+            code: [[*group, shares] for group, shares in sorted(categories.items()) if shares]
+            for code, categories in positions.items()
+        }
+        remember(history, date, {code: row for code, row in rows.items() if row})
+    if len(snapshots) < 2:
+        return {}, []
+    (prior, old), (current, new) = snapshots[-2:]
     details={}
     for code in sorted(old.keys() & new.keys()):
         before,after=old[code],new[code]
@@ -78,7 +83,7 @@ def main():
         data["investorHistory"] = old["investorHistory"].copy()
     remember_classification(old, data)
     groups=balance(args.folder)
-    investor_rows,periods=investor(args.folder)
+    investor_rows,periods=investor(args.folder, data.setdefault("investorHistory", {}))
     stamp=datetime.now(timezone.utc).isoformat(timespec="seconds")
     if groups:
         combined = {code: {day: values for day, values in series}

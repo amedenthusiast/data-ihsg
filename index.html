@@ -683,6 +683,7 @@ function ownershipComparison(source) {
   const range=ownershipRange(source);
   const [prior,latest]=String(sources[source]?.period||"").split(" / ");
   if(!latest)return {latest:prior,baseline:"",rows:owners[source]};
+  if(source==="own5")return {latest,baseline:prior,rows:owners[source]};
   const cacheKey=source+":"+range;
   if(ownerComparisons[cacheKey])return ownerComparisons[cacheKey];
   const history=ownershipHistory[source]||{};
@@ -728,7 +729,7 @@ function ownership(source, code = "") {
   const raw=row=>[null,row[0],row[1],row[2],row[3],row[8],row[7],row[5],row[4],change(row),row[6]];
   const sorted = rows.slice().sort((a,b)=>sort?compare(raw(a)[headers.indexOf(sort.key)],raw(b)[headers.indexOf(sort.key)],sort.order):
     code?(b[4]??-1)-(a[4]??-1):Math.abs(change(b)??0)-Math.abs(change(a)??0));
-  const filters = `<div class="controls">${rangeControl(source)}<input data-field="ownerSearch" value="${escape(view.ownerSearch)}" aria-label="Search shareholders or tickers" placeholder="Search shareholders or tickers">
+  const filters = `<div class="controls">${source==="own1"?rangeControl(source):""}<input data-field="ownerSearch" value="${escape(view.ownerSearch)}" aria-label="Search shareholders or tickers" placeholder="Search shareholders or tickers">
     ${select("origin",{"":"All origins",Lokal:"Local",Asing:"Foreign"},view.origin,"Investor origin")}
     ${select("status",{"":"All statuses",New:"New",Existing:"Existing",Exited:"Exited"},view.status,"Ownership status")}
     <button data-action="apply">Search</button><span class="stamp">${rows.length} positions</span></div>`;
@@ -747,7 +748,9 @@ function ownership(source, code = "") {
   const summary=selectedCode?shareholderSummary(comparison.rows.filter(row=>row[0]===selectedCode),
     rows.filter(row=>row[0]===selectedCode),"Ownership Change",view.shareholderUnit,period):
     '<p class="stamp">Search an exact ticker to see its ownership concentration and movements.</p>';
-  const caption=comparisonCaption(source,comparison.latest,comparison.baseline);
+  const caption=source==="own5"&&!comparison.baseline?
+    `<p class="stamp">${comparison.latest?"Current report: "+dateLabel(comparison.latest):"No report available."}</p>`:
+    comparisonCaption(source,comparison.latest,comparison.baseline);
   return panel("Shareholders "+(source==="own5"?"≥5%":"≥1%")+(selectedCode?" · "+escape(selectedCode):""),source,
     caption+filters+summary+ownershipModule("Shareholder Details",options+paging+grid));
 }
@@ -1218,7 +1221,7 @@ function assessmentContext(inDetail, sub, code) {
     const rows=inDetail?comparison.rows.filter(row=>row[0]===code):comparison.rows;
     const {data,candidates}=assessmentOwnership(source,rows,shortlist);
     data.source={...data.source,period:[comparison.baseline,comparison.latest].filter(Boolean).join(" / ")};
-    data.timeframe=ownershipRange(source);
+    data.timeframe=source==="own5"?"daily":ownershipRange(source);
     if(!inDetail&&sub===source){
       const filtered=filteredOwners(source);
       data.activeFilter={search:view.ownerSearch,origin:view.origin,status:view.status,matchingPositions:filtered.length};
