@@ -11,7 +11,8 @@ on:
         description: 'Optional official IDX/KSEI report URLs, separated by spaces'
         type: string
   schedule:
-    - cron: '13 17 * * *' # 00:13 WIB setiap hari (menghindari antrean padat menit :00)
+     - cron: '13 17 * * *' # 00:13 WIB setiap hari
+     - cron: '57 11 * * *' # 18:57 WIB setiap hari
 
 permissions:
   contents: read
