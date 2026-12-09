@@ -7,7 +7,7 @@ import os
 import random
 import re
 import time
-from datetime import datetime
+from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
@@ -39,7 +39,13 @@ REPORTS = {
     "market": re.compile(r"ds_\d{6}\.pdf", re.I),
     "balance": re.compile(r"BalanceposEfek\d{8}\.zip", re.I),
 }
-KEEP = {"own5": 1, "own1": 2, "types": 2, "investor": 2, "market": 10, "balance": 12}
+MONTHLY_FAMILIES = {"own1", "investor", "types"}
+MONTHLY_SUFFIXES = {
+    "own1": "satu-persen",
+    "investor": "klasifikasi",
+    "types": "tipe",
+}
+KEEP = {"own5": 1, "market": 10, "balance": 12}
 
 SESSION = requests.Session(impersonate="chrome")
 CF_SESSION = None  # Session khusus tanpa impersonate agar User-Agent persis sama dengan FlareSolverr
@@ -52,6 +58,52 @@ class HTTPStatusError(Exception):
         self.code = code
         self.headers = headers or {}
         super().__init__(f"HTTP {code}: {url}")
+
+
+def select_monthly_reports(filenames, family, latest_month):
+    """Pilih file terbaru dan pembanding (1M, 3M, 6M, 9M, YTD, 1Y) dari daftar nama file."""
+    suffix = MONTHLY_SUFFIXES[family]
+    pattern = re.compile(
+        rf"peng-(?P<month>[0-9]{{4}}-(?:0[1-9]|1[0-2]))-"
+        rf"(?P<revision>[0-9]+)-{re.escape(suffix)}\.xlsx",
+        re.IGNORECASE,
+    )
+
+    latest = date.fromisoformat(f"{latest_month}-01")
+    current_month = latest.year * 12 + latest.month - 1
+
+    def month_at(offset):
+        year, month_index = divmod(current_month - offset, 12)
+        return f"{year:04d}-{month_index + 1:02d}"
+
+    targets = {
+        "latest": latest_month,
+        "1M": month_at(1),
+        "3M": month_at(3),
+        "6M": month_at(6),
+        "9M": month_at(9),
+        "YTD": f"{latest.year - 1:04d}-12",
+        "1Y": month_at(12),
+    }
+
+    by_month = {}
+    for filename in filenames:
+        match = pattern.fullmatch(filename)
+        if not match:
+            continue
+        month = match["month"]
+        revision = int(match["revision"])
+        previous = by_month.get(month)
+        if previous is None or revision > previous[0]:
+            by_month[month] = (revision, filename)
+
+    return {
+        timeframe: {
+            "month": month,
+            "filename": by_month[month][1] if month in by_month else None,
+        }
+        for timeframe, month in targets.items()
+    }
 
 
 def origin(url):
@@ -85,12 +137,11 @@ def request_headers(url):
         ".zip": "application/zip, application/octet-stream;q=0.9",
     }
     suffix = Path(path).suffix
-    headers = {
+    return {
         "Accept": content_types.get(suffix, "text/html, application/xhtml+xml;q=0.9"),
         "Accept-Language": "id-ID, id;q=0.9, en;q=0.8",
         "Referer": f"{parsed.scheme}://{parsed.netloc}/id",
     }
-    return headers
 
 
 def describe_error(error):
@@ -102,7 +153,6 @@ def describe_error(error):
 
 def solve_cloudflare(url):
     global CF_SESSION
-    # Tunggu sebentar jika container flaresolverr baru saja menyala
     last_err = None
     res = None
     for _ in range(3):
@@ -126,7 +176,6 @@ def solve_cloudflare(url):
         return None
 
     solution = res["solution"]
-    # Buat session baru TANPA impersonate agar User-Agent & Sec-Ch-Ua tidak ditimpa curl_cffi
     sess = requests.Session()
     if os.environ.get("PROXY_URL"):
         sess.proxies = {"http": os.environ["PROXY_URL"], "https": os.environ["PROXY_URL"]}
@@ -248,7 +297,7 @@ def save_report(family, name, url, folder):
             period = result["date"] if family == "market" else result[1][-1] if family == "own5" else result[0]
             if family == "own5" and period != name[5:15]:
                 raise ValueError("Reporting day disagrees with filename")
-            if family in {"own1", "types", "investor"} and period[:7] != name[5:12]:
+            if family in MONTHLY_FAMILIES and period[:7] != name[5:12]:
                 raise ValueError("Reporting month disagrees with filename")
         temporary.replace(path)
     finally:
@@ -270,14 +319,18 @@ def main():
         candidates[family][filename] = url
 
     day = datetime.now(JAKARTA)
+    # Selalu tarik halaman tahun berjalan & tahun lalu agar 1M, 3M, 6M, 9M, YTD, dan 1Y tercakup
     pages = [
         (OWNERSHIP, ("own5", "own1", "types", "investor")),
+        (f"{OWNERSHIP}?year={day.year - 1}", ("own1", "types", "investor")),
         (STATISTICS, ("market",)),
         (BALANCE, ("balance",)),
         (BALANCE + "?page=2", ("balance",)),
     ]
+    # Jika Januari, laporan terbaru kemungkinan masih Desember tahun lalu sehingga 1Y butuh 2 tahun lalu
     if day.month == 1:
-        pages.append((OWNERSHIP + "?year=" + str(day.year - 1), ("own5", "own1", "types", "investor")))
+        pages.append((f"{OWNERSHIP}?year={day.year - 2}", ("own1", "types", "investor")))
+
     for url, families in pages:
         try:
             links = list(report_links(get(url), url))
@@ -289,34 +342,64 @@ def main():
             if family in families:
                 candidates[family].setdefault(filename, link)
 
+    kept_monthly_files = {family: set() for family in MONTHLY_FAMILIES}
+
     for family, links in candidates.items():
         info = status[family]
-        if family == "types":
-            latest_by_month = {name[5:12]: (name, url) for name, url in sorted(links.items())}
-            ordered = [latest_by_month[month] for month in sorted(latest_by_month, reverse=True)]
+        if family in MONTHLY_FAMILIES:
+            if links:
+                # Ambil bulan terbaru dari nama file (format: peng-YYYY-MM-rev-suffix.xlsx)
+                latest_month = max(name[5:12] for name in links)
+                selected = select_monthly_reports(links.keys(), family, latest_month)
+                info["timeframes"] = selected
+
+                # Deduplikasi nama file jika misalnya 1M dan YTD jatuh di bulan yang sama (misal Januari -> Desember)
+                unique_targets = []
+                seen = set()
+                for item in selected.values():
+                    fname = item["filename"]
+                    if fname and fname not in seen:
+                        seen.add(fname)
+                        unique_targets.append((fname, links[fname]))
+                ordered = unique_targets
+            else:
+                ordered = []
         else:
-            ordered = sorted(links.items(), reverse=True)
-        for name, url in ordered[:KEEP[family]]:
+            ordered = sorted(links.items(), reverse=True)[:KEEP[family]]
+
+        for name, url in ordered:
             try:
                 filename = save_report(family, name, url, args.folder)
                 if filename:
                     info["downloads"].append(filename)
+                if family in MONTHLY_FAMILIES:
+                    kept_monthly_files[family].add(name)
             except (OSError, ValueError, RuntimeError, KeyError, BadZipFile, IndexError, HTTPStatusError, RequestsError) as exc:
                 info["errors"].append(f"{name}: {describe_error(exc)}")
                 if isinstance(exc, HTTPStatusError) and exc.code in {401, 403, 429}:
                     break
+
         info["state"] = "partial" if links and info["errors"] else "ok" if links else "unavailable" if info["errors"] else "missing"
         print(f"{family}: {info['state']} ({len(info['downloads'])} downloaded)")
         for message in info["errors"]:
             print(f"  {message}")
-    args.status.write_text(json.dumps(status, ensure_ascii=False), encoding="utf-8")
+
+    args.status.write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # Pembersihan file lama
     for family, pattern in REPORTS.items():
         if family == "balance":
             pattern = re.compile(r"Balancepos\d{8}\.txt")
-        limit = max(KEEP[family], 4) if family in {"own1", "types", "investor"} else KEEP[family]
         files = sorted(path for path in args.folder.iterdir() if path.is_file() and pattern.fullmatch(path.name))
-        for path in files[:-limit]:
-            path.unlink()
+        if family in MONTHLY_FAMILIES:
+            # Hanya pertahankan file yang terpilih untuk timeframe (latest, 1M, 3M, 6M, 9M, YTD, 1Y)
+            if kept_monthly_files[family]:
+                for path in files:
+                    if path.name not in kept_monthly_files[family]:
+                        path.unlink()
+        else:
+            for path in files[:-KEEP[family]]:
+                path.unlink()
 
 
 if __name__ == "__main__":
