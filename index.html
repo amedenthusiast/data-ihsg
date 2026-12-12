@@ -78,12 +78,15 @@ th{position:relative;overflow:hidden;text-overflow:ellipsis}
 .chart-hit{cursor:crosshair}.chart-hit:focus{outline:none;stroke:var(--ink);stroke-width:1}
 .update-line{margin:-5px 0 14px}.stock-update{margin-top:7px}
 #ai-fab{position:fixed;bottom:22px;right:24px;z-index:4;background:var(--accent);color:var(--bg);font-weight:750;border-radius:24px;box-shadow:0 4px 24px #0004}
-#assessment{position:fixed;inset:5vh auto auto 5vw;margin:0;width:min(720px,90vw);height:min(780px,88dvh);min-width:min(340px,90vw);min-height:min(330px,90dvh);max-width:92vw;max-height:92dvh;resize:both;overflow:auto;padding:16px}
+#assessment{position:fixed;inset:4vh max(12px,2vw) auto auto;margin:0;width:min(720px,90vw);height:min(780px,88dvh);min-width:min(340px,90vw);min-height:min(330px,90dvh);max-width:92vw;max-height:92dvh;resize:both;overflow:auto;padding:16px}
 #assessment[open]{display:flex;flex-direction:column}
 #assessment .chat{flex:1 1 auto;min-height:90px}
 #assessment .controls{margin:3px 0}
 #assessment h2{display:flex;align-items:center;justify-content:space-between}
-#assessment.expanded{width:92vw!important;height:92dvh!important;resize:none}
+#assessment-title{cursor:grab;touch-action:none;user-select:none}
+#assessment-title:active{cursor:grabbing}
+#assessment-title button{touch-action:manipulation;cursor:pointer}
+#assessment.expanded{inset:4vh 4vw auto auto!important;width:92vw!important;height:92dvh!important;resize:none}
 #assessment .assessment-copy h3.section-title{color:var(--accent);font-size:1.12rem;border-bottom:1px solid var(--line);padding-bottom:6px}
 .price-import{margin:0 0 14px;overflow-wrap:anywhere}
 .price-import summary{cursor:pointer}
@@ -188,7 +191,7 @@ svg [data-chart-detail]:focus-visible rect{stroke:var(--ink);stroke-width:2}
 <main class="shell" id="app"></main>
 <button id="ai-fab" type="button" data-action="ai" hidden>AI Assessment</button>
 <dialog id="assessment" aria-labelledby="assessment-title">
-  <h2 id="assessment-title">AI Assessment <button type="button" id="ai-expand" aria-pressed="false">Expand</button></h2>
+  <h2 id="assessment-title" title="Drag to move · Double-click to dock right">AI Assessment <button type="button" id="ai-expand" aria-pressed="false">Expand</button></h2>
   <div class="stamp" id="assessment-context"></div>
   <div class="chat" id="assessment-output" role="status" aria-live="polite"></div>
   <form class="controls" id="assessment-connect" hidden>
@@ -202,6 +205,38 @@ svg [data-chart-detail]:focus-visible rect{stroke:var(--ink);stroke-width:2}
 const app = document.querySelector("#app");
 const nav = document.querySelector("#navigation");
 const assessment = document.querySelector("#assessment");
+const grip=document.querySelector("#assessment-title");
+let dragging=null;
+function moveAssessment(x,y){
+  const r=assessment.getBoundingClientRect();
+  assessment.style.left=Math.max(0,Math.min(x,document.documentElement.clientWidth-r.width))+"px";
+  assessment.style.top=Math.max(0,Math.min(y,innerHeight-r.height))+"px";
+  assessment.style.right="auto";
+}
+function dockAssessment(){
+  assessment.style.left="";
+  assessment.style.top="";
+  assessment.style.right="";
+}
+grip.addEventListener("pointerdown",event=>{
+  if(event.button!==0||event.target.closest("button")||assessment.classList.contains("expanded"))return;
+  const box=assessment.getBoundingClientRect();
+  dragging={id:event.pointerId,x:event.clientX-box.left,y:event.clientY-box.top};
+  grip.setPointerCapture(event.pointerId);
+  event.preventDefault();
+});
+grip.addEventListener("pointermove",event=>{
+  if(dragging?.id===event.pointerId)moveAssessment(event.clientX-dragging.x,event.clientY-dragging.y);
+});
+grip.addEventListener("lostpointercapture",()=>{dragging=null;});
+grip.addEventListener("dblclick",event=>{if(!event.target.closest("button"))dockAssessment();});
+function keepAssessmentVisible(){
+  if(!assessment.open||assessment.classList.contains("expanded")||!assessment.style.left)return;
+  const r=assessment.getBoundingClientRect();
+  moveAssessment(r.left,r.top);
+}
+window.addEventListener("resize",keepAssessmentVisible);
+new ResizeObserver(keepAssessmentVisible).observe(assessment);
 document.querySelector("#ai-expand").addEventListener("click",event=>{
   const expanded=assessment.classList.toggle("expanded");
   event.currentTarget.textContent=expanded?"Restore":"Expand";
@@ -1086,6 +1121,22 @@ function crossAt(a,b,rows){
   }
   return null;
 }
+function momentum(rows,prices,diff){
+  const n=prices.length;
+  const gain=smoothed(diff.map(x=>x==null?null:Math.max(0,x)),14,1/14);
+  const loss=smoothed(diff.map(x=>x==null?null:Math.max(0,-x)),14,1/14);
+  const rsi=gain.map((g,i)=>g==null||g+loss[i]===0?null:100*g/(g+loss[i]));
+  const fast=smoothed(prices,12),slow=smoothed(prices,26);
+  const macd=slow.map((x,i)=>x==null?null:fast[i]-x),signal=smoothed(macd,9);
+  const ema20=smoothed(prices,20),ema50=smoothed(prices,50);
+  const indicators={
+    RSI14:rsi.slice(-2),MACD_12_26_9:signal.slice(-2).map((s,i)=>{
+      const m=macd[n-Math.min(n,2)+i];return [m,s,s==null?null:m-s];
+    }),macdCross:crossAt(macd,signal,rows),EMA20:ema20.at(-1),EMA50:ema50.at(-1),
+    emaCross:crossAt(ema20,ema50,rows)
+  };
+  return {indicators,rsi,macd};
+}
 function technicalFrame(raw,interval,source,now=Date.now()/1000){
   const daily=interval==="1d",seconds=interval==="1m"?60:300;
   const valid=new Map();
@@ -1104,20 +1155,12 @@ function technicalFrame(raw,interval,source,now=Date.now()/1000){
   if(!n)return null;
   const [t,,,,,volume]=rows.at(-1);
   const prices=rows.map(r=>r[4]),diff=prices.map((p,i)=>i?p-prices[i-1]:null);
-  const gain=smoothed(diff.map(x=>x==null?null:Math.max(0,x)),14,1/14);
-  const loss=smoothed(diff.map(x=>x==null?null:Math.max(0,-x)),14,1/14);
-  const rsi=gain.map((g,i)=>g==null||g+loss[i]===0?null:100*g/(g+loss[i]));
-  const fast=smoothed(prices,12),slow=smoothed(prices,26);
-  const macd=slow.map((x,i)=>x==null?null:fast[i]-x),signal=smoothed(macd,9);
-  const ema20=smoothed(prices,20),ema50=smoothed(prices,50);
+  const {indicators,rsi,macd}=momentum(rows,prices,diff);
   const tr=rows.map((r,i)=>Math.max(r[2]-r[3],Math.abs(r[2]-(prices[i-1]??r[4])),Math.abs(r[3]-(prices[i-1]??r[4]))));
   const result={source,bars:n,asOfWIB:daily?wibStamp(t).slice(0,10):wibStamp(t),ageMinutes:Math.floor((now-t)/60),
     last3:rows.slice(-3).map(([ts,...bar])=>[wibStamp(ts),...bar]),
     returnPct:n>1?100*diff.at(-1)/prices.at(-2):null,
-    RSI14:rsi.slice(-2),MACD_12_26_9:signal.slice(-2).map((s,i)=>{
-      const m=macd[n-Math.min(n,2)+i];return [m,s,s==null?null:m-s];
-    }),macdCross:crossAt(macd,signal,rows),EMA20:ema20.at(-1),EMA50:ema50.at(-1),
-    emaCross:crossAt(ema20,ema50,rows),ATR14:smoothed(tr,14,1/14).at(-1)};
+    ...indicators,ATR14:smoothed(tr,14,1/14).at(-1)};
   if(n>=20){
     const p=prices.slice(-20),m=mean(p),width=2*Math.sqrt(mean(p.map(x=>(x-m)**2)));
     result.BB20=[m-width,m,m+width];
@@ -1196,20 +1239,64 @@ function csvBars(text,interval,code){
     throw Error("Check the selected interval and timestamps.");
   return rows;
 }
+// Bucket by WIB wall clock, without filling gaps or inventing OHLC/volume.
+function sampledCloses(points,key,source){
+  const step=key==="1m"?60:300;
+  const buckets=new Map();
+  for(const [t,p] of points){
+    if(!Number.isFinite(t)||!Number.isFinite(p)||p<=0||t<=0||t>Date.now()/1000)continue;
+    const start=Math.floor(t/step)*step;
+    if(start+step<=Date.now()/1000&&(!buckets.has(start)||t>buckets.get(start)[0]))buckets.set(start,[t,p]);
+  }
+  const rows=[...buckets].sort((a,b)=>a[0]-b[0]).map(([start,[,p]])=>[start,p]);
+  if(!rows.length)return null;
+  const prices=rows.map(r=>r[1]),diff=prices.map((p,i)=>i?p-prices[i-1]:null);
+  const stats=momentum(rows,prices,diff).indicators;
+  return JSON.parse(JSON.stringify({source,mode:"close-only",bars:rows.length,asOfWIB:wibStamp(rows.at(-1)[0]),
+    lastCloses:rows.slice(-3).map(([t,p])=>[wibStamp(t),p]),...stats},(_,v)=>typeof v==="number"?+v.toFixed(4):v));
+}
+function cliImport(data,code){
+  const check=s=>[code,code+".JK","IDX:"+code].includes(String(s).toUpperCase());
+  const daily=data.daily||data, minute=data.intraday||data;
+  if(data.ticker&&!check(data.ticker)||minute.data?.quote?.symbol&&!check(minute.data.quote.symbol))throw Error("Ticker mismatch.");
+  const result={};
+  const history=Array.isArray(daily)?daily:daily.data;
+  if(Array.isArray(history)&&daily.stale!==true){
+    const rows=history.map(r=>{
+      if(r.symbol&&!check(r.symbol))throw Error("Ticker mismatch.");
+      if(!/^\d{4}-\d\d-\d\d$/.test(r.date))throw Error("Invalid daily date.");
+      return [Date.parse(r.date+"T09:00:00+07:00")/1000,r.open,r.high,r.low,r.close,r.volume];
+    });
+    if(technicalFrame(rows,"1d","IDX CLI"))result["1d"]=rows;
+  }
+  if(Array.isArray(minute.data?.points)&&minute.stale!==true){
+    const points=minute.data.points.map(r=>[Date.parse(r.time)/1000,r.price]);
+    if(sampledCloses(points,"1m","IDX CLI"))result.points=points;
+  }
+  if(!Object.keys(result).length)throw Error("No usable IDX CLI history or intraday points.");
+  return result;
+}
 function technicalControls(code){
   const names=Object.keys(importedBars.get(code)||{});
-  return '<details class="stamp price-import"><summary>Technical data · '+escape(code)+' · '+(names.length?"CSV: "+names.join(", "):"Automatic")+'</summary>'+
-    '<div class="controls"><label>Optional CSV <select id="bar-interval"><option value="1d">Daily</option><option value="5m">5 min</option><option value="1m">1 min</option></select></label>'+
-    '<input aria-label="Import OHLCV" id="bar-file" type="file" accept=".csv">'+
-    '<button type="button" id="bar-clear">Clear CSV</button></div>'+
-    '<p id="bar-status" role="status">Time, Open, High, Low, Close, Volume. Use ISO dates (WIB) or Unix seconds. CSV overrides automatic data for this ticker and interval until reload.</p></details>';
+  return '<details class="stamp price-import"><summary>Technical data · '+escape(code)+' · '+(names.length?"Imported: "+names.join(", "):"Automatic")+'</summary>'+
+    '<div class="controls"><label>CSV interval <select id="bar-interval"><option value="1d">Daily</option><option value="5m">5 min</option><option value="1m">1 min</option></select></label>'+
+    '<input aria-label="Import OHLCV" id="bar-file" type="file" accept=".csv,.json">'+
+    '<button type="button" id="bar-clear">Clear import</button></div>'+
+    '<p id="bar-status" role="status">CSV: Time, Open, High, Low, Close, Volume (WIB or Unix seconds). Or import IDX CLI JSON (daily history or intraday). Check the ticker before importing. Overrides last until reload.</p></details>';
 }
 app.addEventListener("change",async event=>{
   if(event.target.id!=="bar-file")return;
   const file=event.target.files[0],code=view.ticker,interval=app.querySelector("#bar-interval").value;
   if(!file)return;
   try{
-    if(file.size>5000000)throw Error("Maximum CSV size is 5 MB.");
+    if(file.size>5000000)throw Error("Maximum file size is 5 MB.");
+    if(/\.json$/i.test(file.name)){
+      const payload=cliImport(JSON.parse(await file.text()),code);
+      if(payload["1d"])payload["1d"].provider="IDX CLI";
+      importedBars.set(code,{...importedBars.get(code),...payload});
+      if(view.page==="detail"&&view.ticker===code)render();
+      return;
+    }
     const rows=csvBars(await file.text(),interval,code);
     if(!technicalFrame(rows,interval,"CSV"))throw Error("No completed bars.");
     importedBars.set(code,{...importedBars.get(code),[interval]:rows});
@@ -1219,11 +1306,28 @@ app.addEventListener("change",async event=>{
 app.addEventListener("click",event=>{
   if(event.target.id==="bar-clear"){importedBars.delete(view.ticker);render();}
 });
-function priceContext(code,remote={},scope=view.aiRange){
+function priceContext(code,remote={},scope=view.aiRange,points=[]){
   const local=importedBars.get(code)||{};
   const result={ticker:code,currency:"IDR",checkedWIB:wibStamp(Date.now()/1000)};
   for(const key of ["1d","5m","1m"]){
-    result[key]=technicalFrame(local[key]||remote[key]||[],key,local[key]?"CSV":"Yahoo Finance");
+    result[key]=technicalFrame(local[key]||remote[key]||[],key,local[key]?local[key].provider||"CSV":"Yahoo Finance");
+    if(key==="1d"&&!local[key]){
+      // Last successful daily analysis for this symbol, always labelled and dated.
+      try{
+        const id="idx:daily:v1:"+code;
+        if(result[key]?.bars>=34)localStorage.setItem(id,JSON.stringify(result[key]));
+        if(!result[key]){
+          const cached=JSON.parse(localStorage.getItem(id));
+          const age=Date.now()-Date.parse(cached?.asOfWIB+"T09:00:00+07:00");
+          if(age>=0&&age<7*86400000)result[key]={...cached,source:"Cached daily · Yahoo Finance",ageMinutes:Math.floor(age/60000)};
+        }
+      }catch{}
+    }
+    if(key!=="1d"&&!local[key]){
+      if(local.points)result[key]=sampledCloses(local.points,key,"IDX CLI · Stockbit")||result[key];
+      if(!result[key]&&key==="5m"&&remote["1m"]?.length)result[key]=sampledCloses(remote["1m"].map(r=>[r[0],r[4]]),key,"Yahoo Finance · sampled");
+      if(!result[key])result[key]=sampledCloses(points,key,"Stockbit · delayed");
+    }
   }
   if(result["1d"]&&scope!=="all"){
     const base=result["1d"].returnsPct["1M"];
@@ -1520,7 +1624,7 @@ PERIODE, SATUAN, DAN VALIDASI
 const technicalInstructions=`
 FORMAT KHUSUS STOCK DETAIL (menggantikan urutan lama, pertahankan semua aturan bukti transaksi)
 - Setelah pembuka, Rekomendasi dan Kesimpulan dua kalimat, tulis tepat <h3>A. TECHNICAL</h3> lalu <h3>B. TRANSACTION ANALYSIS</h3> sebagai dua bagian terpisah. Jangan beri nomor pada A dan B. Rekomendasi menyintesis bukti harga, volume dan transaksi. Jika bertentangan atau data teknikal usang, jelaskan keterbatasan dan jangan memaksakan sinyal kuat.
-- A: gunakan technical saja, sebut sumber, waktu WIB dan harga IDR. Bedakan daily, 5 menit, 1 menit. Null berarti tidak tersedia. Jangan menyimpulkan kondisi real-time, jangan membaca widget. Bila interval kosong, sebut sekali lalu lanjutkan. Jika seluruhnya kosong, jangan buat level harga, jelaskan rekomendasi hanya dari kepemilikan.
+- A: gunakan technical saja, sebut sumber, waktu WIB dan harga IDR. Bedakan daily, 5 menit, 1 menit. Null berarti tidak tersedia. Jangan menyimpulkan kondisi real-time, jangan membaca widget. Bila interval kosong, sebut sekali lalu lanjutkan. Untuk mode close-only, lastCloses berisi waktu awal interval dan harga sampel terakhir. Data tertunda dan mungkin berlubang. Gunakan RSI, EMA dan MACD jika tersedia. Dilarang menyebut OHLC, pola candle, volume, ATR atau VWAP untuk interval tersebut. Beri tanggal dan tandai cache. Jika tidak ada data teknikal di seluruh interval, gunakan NEUTRAL dan pisahkan sinyal kepemilikan dari konfirmasi harga. Jika seluruhnya kosong, jangan buat level harga, jelaskan rekomendasi hanya dari kepemilikan.
 - returnsPct adalah [tanggal penutupan acuan, return %] terhadap akhir bulan acuan. Uraikan price action, pola candle, support/resistance high-low 20 bar sebelumnya, breakout/breakdown berdasarkan close dan volume relatif, anomali dan korelasi return-volume. last3 berurutan [waktu,O,H,L,C,V]. Zona volume adalah perkiraan dari harga tipikal, VWAP hanya mencakup bar sesi yang tersedia.
 - Bandingkan RSI Wilder 14 dan MACD 12/26/9 dua bar terakhir [garis,sinyal,histogram], persilangan EMA20/50, Bollinger 20 ±2σ, ATR14, Fibonacci 38,2/50/61,8%. Divergensi hanya jika dua pivot sejenis [waktu,close,RSI,MACD] mendukung. Prioritaskan konfluensi dan bukti berlawanan, hindari menghitung indikator berkorelasi sebagai bukti independen.
 - Bila bukti cukup, berikan skenario swing kondisional, harga pemicu dan konfirmasi volume, entry, invalidasi/stop, target berbasis level, serta reward/risk = (target-entry)/(entry-stop) untuk long (target > entry > stop), sebelum biaya. Sertakan skenario gagal. Jangan mengarang probabilitas atau menjanjikan markup.
@@ -1714,21 +1818,31 @@ async function showAssessment() {
   document.querySelector("#assessment-context").textContent=code||screens[sub];
   document.querySelector("#copied").textContent="";
   connect.hidden=!assessmentEndpoint||!!assessmentToken;
-  if(!assessment.open)assessment.show();
+  if(!assessment.open){
+    assessment.classList.remove("expanded");
+    const expand=document.querySelector("#ai-expand");
+    expand.textContent="Expand";expand.setAttribute("aria-pressed","false");
+    dockAssessment();
+    assessment.show();
+  }
+  let issues={};
   const scope=view.aiRange;
   const context=assessmentContext(inDetail,sub,code);
-  if(inDetail&&assessmentEndpoint&&assessmentToken&&Object.keys(importedBars.get(code)||{}).length<3){
+  if(inDetail&&assessmentEndpoint&&assessmentToken&&!["1d","1m","5m"].every(k=>importedBars.get(code)?.[k]||(k!=="1d"&&importedBars.get(code)?.points))){
     out.textContent="Checking daily, 5-minute and 1-minute bars…";
     try{
       const response=await fetch(assessmentEndpoint,{
         method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+assessmentToken},
-        body:JSON.stringify({technicalTicker:code}),signal:AbortSignal.timeout(11000)
+        body:JSON.stringify({technicalTicker:code}),signal:AbortSignal.timeout(14000)
       });
       if(response.ok){
         const payload=await response.json();
-        if(payload.ticker===code&&payload.bars)context.technical=priceContext(code,payload.bars,scope);
-      }
-    }catch{} // The ownership context and any CSV series remain usable.
+        if(payload.ticker===code&&payload.bars){
+          issues=payload.issues||{};
+          context.technical=priceContext(code,payload.bars,scope,payload.points);
+        }else issues.request="Unexpected response";
+      }else issues.request="HTTP "+response.status;
+    }catch{issues.request="Network error or timeout";}
     if(request!==assessmentRequest)return;
     // Reduce low-ranked examples evenly only when the combined context exceeds the Worker budget.
     const groups=[context.ownership5Daily,...Object.values(context.horizons).flatMap(group=>
@@ -1754,12 +1868,12 @@ async function showAssessment() {
   document.querySelector("#assessment-context").textContent=code?"Stock Detail · "+code+" · "+(scope==="all"?"All timeframes":"1M only")+" · Daily 5%":"Screener · "+(screens[sub]||sub)+" · All views";
   document.querySelector("#copied").textContent="";
   if(inDetail){
-    const labels=["1d","5m","1m"].map(k=>k+" "+(context.technical[k]?.asOfWIB||"unavailable"));
+    const labels=["1d","5m","1m"].map(k=>k+" "+(context.technical[k]?context.technical[k].asOfWIB+" · "+context.technical[k].source+(context.technical[k].mode?" (price only)":""):"unavailable ("+(issues[k]||issues.request||"no valid bars")+")"));
     document.querySelector("#assessment-context").textContent+=" · WIB · "+labels.join(" · ");
   }
   out.textContent=assessmentEndpoint?(assessmentToken?"Analyzing all views…":"Enter your AI service access token."):
     "Gemini is disconnected. You can copy the analysis context, including the 5% and 1% ownership reports.";
-  if(!assessment.open) assessment.show();
+
   if(!assessmentEndpoint||!assessmentToken)return;
   if(new TextEncoder().encode(JSON.stringify({context})).byteLength>30000){
     out.textContent="This context exceeds the AI service limit. Use Copy analysis context to continue.";
