@@ -1624,7 +1624,7 @@ PERIODE, SATUAN, DAN VALIDASI
 const technicalInstructions=`
 FORMAT KHUSUS STOCK DETAIL (menggantikan urutan lama, pertahankan semua aturan bukti transaksi)
 - Setelah pembuka, Rekomendasi dan Kesimpulan dua kalimat, tulis tepat <h3>A. TECHNICAL</h3> lalu <h3>B. TRANSACTION ANALYSIS</h3> sebagai dua bagian terpisah. Jangan beri nomor pada A dan B. Rekomendasi menyintesis bukti harga, volume dan transaksi. Jika bertentangan atau data teknikal usang, jelaskan keterbatasan dan jangan memaksakan sinyal kuat.
-- A: gunakan technical saja, sebut sumber, waktu WIB dan harga IDR. Bedakan daily, 5 menit, 1 menit. Null berarti tidak tersedia. Jangan menyimpulkan kondisi real-time, jangan membaca widget. Bila interval kosong, sebut sekali lalu lanjutkan. Untuk mode close-only, lastCloses berisi waktu awal interval dan harga sampel terakhir. Data tertunda dan mungkin berlubang. Gunakan RSI, EMA dan MACD jika tersedia. Dilarang menyebut OHLC, pola candle, volume, ATR atau VWAP untuk interval tersebut. Beri tanggal dan tandai cache. Jika tidak ada data teknikal di seluruh interval, gunakan NEUTRAL dan pisahkan sinyal kepemilikan dari konfirmasi harga. Jika seluruhnya kosong, jangan buat level harga, jelaskan rekomendasi hanya dari kepemilikan.
+- A: gunakan technical saja, sebut sumber, waktu WIB dan harga IDR. Bedakan daily, 5 menit, 1 menit. Null berarti tidak tersedia. Jangan menyimpulkan kondisi real-time, jangan membaca widget. Bila interval kosong, sebut sekali lalu lanjutkan. Untuk mode close-only, lastCloses berisi waktu awal interval dan harga sampel terakhir. Data tertunda dan mungkin berlubang. Gunakan RSI, EMA dan MACD jika tersedia. Dilarang menyebut OHLC, pola candle, volume, ATR atau VWAP untuk interval tersebut. Beri tanggal dan tandai cache. Jika tidak ada data teknikal di seluruh interval, gunakan NEUTRAL dan pisahkan sinyal kepemilikan dari konfirmasi harga. Analisis A wajib di kedua mode, termasuk 1M. Interval di technical.availableIntervals tersedia. Jangan sebut seluruh data kosong bila ada interval ini. Bahas setiap interval yang tersedia secara spesifik. Hindari mengulang tabel indikator yang ditampilkan otomatis, utamakan interpretasi. Jangan menyamakan rentang kepemilikan dengan interval candle. Jika historicalOnly benar, sebut tanggal dan interpretasikan hanya sebagai riwayat, tanpa level trading terkini. Mode historical snapshot berisi satu sesi Stockbit, gunakan close, returnPct dan volumeChangePct yang sudah berskala persen. Jangan menyimpulkan tren atau menghitung RSI/MACD dari satu sesi. Jika tidak ada konfirmasi harga mutakhir, gunakan NEUTRAL dan pisahkan sinyal transaksi.
 - returnsPct adalah [tanggal penutupan acuan, return %] terhadap akhir bulan acuan. Uraikan price action, pola candle, support/resistance high-low 20 bar sebelumnya, breakout/breakdown berdasarkan close dan volume relatif, anomali dan korelasi return-volume. last3 berurutan [waktu,O,H,L,C,V]. Zona volume adalah perkiraan dari harga tipikal, VWAP hanya mencakup bar sesi yang tersedia.
 - Bandingkan RSI Wilder 14 dan MACD 12/26/9 dua bar terakhir [garis,sinyal,histogram], persilangan EMA20/50, Bollinger 20 ±2σ, ATR14, Fibonacci 38,2/50/61,8%. Divergensi hanya jika dua pivot sejenis [waktu,close,RSI,MACD] mendukung. Prioritaskan konfluensi dan bukti berlawanan, hindari menghitung indikator berkorelasi sebagai bukti independen.
 - Bila bukti cukup, berikan skenario swing kondisional, harga pemicu dan konfirmasi volume, entry, invalidasi/stop, target berbasis level, serta reward/risk = (target-entry)/(entry-stop) untuk long (target > entry > stop), sebelum biaya. Sertakan skenario gagal. Jangan mengarang probabilitas atau menjanjikan markup.
@@ -1805,6 +1805,91 @@ function formatAssessment(text) {
   }
   return '<div class="assessment-copy" lang="id">'+html.join("")+"</div>";
 }
+// Load a daily series independently of AI credentials and the Worker network.
+async function archiveDaily(code,scope){
+  if(!/^[A-Z0-9]{4}$/.test(code))return null;
+  try{
+    const response=await fetch("https://raw.githubusercontent.com/amedenthusiast/data-ihsg/technical-snapshots/daily/"+code+".json",
+      {credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(5500)});
+    if(!response.ok)return null;
+    const data=await response.json();
+    if(data.ticker!==code||!Array.isArray(data.daily)||data.daily.length>1000)return null;
+    const frame=technicalFrame(data.daily,"1d","IDX CLI · daily archive");
+    if(!frame||frame.bars<34)return null;
+    if(scope!=="all")frame.returnsPct=frame.returnsPct["1M"]?{"1M":frame.returnsPct["1M"]}:{};
+    return frame;
+  }catch{return null;}
+}
+function workbookTechnical(code){
+  const row=customRows.find(r=>r.code===code);
+  const date=workbookPeriods.Stockbit,close=row?.["Price (Stockbit)"];
+  if(!date||!Number.isFinite(close)||close<=0)return null;
+  const field=k=>Number.isFinite(row[k])?row[k]:null;
+  const percentage=k=>field(k)==null?null:+(field(k)*100).toFixed(4);
+  return {source:"Stockbit · workbook",mode:"historical snapshot",asOfWIB:date,bars:1,close,
+    open:field("Open Price"),high:field("High Price"),low:field("Low Price"),
+    returnPct:percentage("1 Day Price Returns (%)"),volumeChangePct:percentage("1 Day Volume Change"),
+    volumeMA20:field("Volume MA 20"),volumeMA50:field("Volume MA 50")};
+}
+function chooseDaily(technical,archive,code){
+  let day=technical["1d"];
+  if(!importedBars.get(code)?.["1d"]){
+    if(archive&&(!day||archive.asOfWIB>day.asOfWIB||
+        (archive.asOfWIB===day.asOfWIB&&day.bars<archive.bars)))day=archive;
+    day=day||workbookTechnical(code);
+  }
+  technical["1d"]=day;
+  for(const k of ["1d","5m","1m"]){
+    const frame=technical[k];
+    if(!frame)continue;
+    const date=frame.asOfWIB.slice(0,10);
+    frame.historicalOnly=frame.mode==="historical snapshot"||market.at(-1)?.date>date||
+      Date.now()-Date.parse(date+"T16:30:00+07:00")>4*86400000;
+  }
+}
+function technicalBlock(technical){
+  const fmt=v=>Number.isFinite(v)?v.toLocaleString("id-ID",{maximumFractionDigits:4}):"—";
+  const items=[];
+  for(const [key,title] of [["1d","Harian"],["5m","5 menit"],["1m","1 menit"]]){
+    const f=technical[key];
+    if(!f)continue;
+    const close=f.close??f.last3?.at(-1)?.[4]??f.lastCloses?.at(-1)?.[1];
+    const lines=["<strong>"+title+" · "+escape(f.asOfWIB)+"</strong> · "+escape(f.source)+
+      (f.historicalOnly?" · <strong>Historis</strong>":""),
+      "Harga Rp"+fmt(close)+(Number.isFinite(f.returnPct)?" ("+fmt(f.returnPct)+"%)":"")];
+    if(f.mode==="historical snapshot"){
+      lines.push("Open "+fmt(f.open)+" · High "+fmt(f.high)+" · Low "+fmt(f.low)+
+        " · Perubahan volume "+fmt(f.volumeChangePct)+"%. Hanya satu sesi. RSI dan MACD memerlukan riwayat harga.");
+    }else{
+      const [macd,signal,hist]=f.MACD_12_26_9?.at(-1)||[];
+      const rsi=f.RSI14?.at(-1);
+      lines.push("RSI (14) <strong>"+fmt(rsi)+"</strong> · MACD "+fmt(macd)+" · Sinyal "+fmt(signal)+" · Histogram "+fmt(hist));
+      if(Number.isFinite(hist)&&Number.isFinite(rsi)){
+        lines.push("MACD "+(hist>0?"di atas":hist<0?"di bawah":"sama dengan")+" garis sinyal. RSI "+
+          (rsi>=70?"≥ 70":rsi<=30?"≤ 30":rsi>50?"di atas 50":rsi<50?"di bawah 50":"tepat 50")+".");
+      }
+      if(f.prior20)lines.push("Rentang 20 bar sebelumnya "+fmt(f.prior20.low)+"–"+fmt(f.prior20.high)+
+        (Number.isFinite(f.prior20.relativeVolume)?" · Volume relatif "+fmt(f.prior20.relativeVolume)+"×":""));
+      if(f.mode==="close-only")lines.push("Sampel harga tanpa volume per interval.");
+    }
+    items.push("<li>"+lines.join("<br>")+"</li>");
+  }
+  return '<h3 class="section-title">A. TECHNICAL</h3><ul>'+
+    (items.join("")||"<li>Belum ada riwayat harga yang valid untuk "+escape(technical.ticker)+". Konfirmasi teknikal belum tersedia. Gunakan Technical data untuk impor CSV atau IDX CLI.</li>")+"</ul>";
+}
+function renderStockReport(out,html,block){
+  out.innerHTML=html;
+  const root=out.querySelector(".assessment-copy")||out;
+  const headings=[...root.querySelectorAll("h3,h4")];
+  const a=headings.find(h=>/^A[.)]?\s*TECHNICAL/i.test(h.textContent.trim()));
+  const b=headings.find(h=>/^B[.)]?\s*TRANSACTION ANALYSIS/i.test(h.textContent.trim()));
+  if(a)a.outerHTML=block;
+  else {
+    const anchor=b||headings[0];
+    if(anchor)anchor.insertAdjacentHTML("beforebegin",block);
+    else root.insertAdjacentHTML("afterbegin",block);
+  }
+}
 async function showAssessment() {
   const inDetail=view.page==="detail", sub=inDetail?view.detail:view.screen;
   const code=inDetail?view.ticker:"";
@@ -1827,9 +1912,16 @@ async function showAssessment() {
   }
   let issues={};
   const scope=view.aiRange;
+  if(inDetail)out.innerHTML='<div class="assessment-copy"><h3 class="section-title">A. TECHNICAL</h3><p>Checking price history…</p></div>';
+  const dailyPromise=inDetail&&!importedBars.get(code)?.["1d"]?archiveDaily(code,scope):null;
   const context=assessmentContext(inDetail,sub,code);
+  let block="";
+  const status=message=>{
+    out.innerHTML=(block?'<div class="assessment-copy" lang="id">'+block+'</div>':"")+
+      '<p class="stamp">'+escape(message)+'</p>';
+  };
   if(inDetail&&assessmentEndpoint&&assessmentToken&&!["1d","1m","5m"].every(k=>importedBars.get(code)?.[k]||(k!=="1d"&&importedBars.get(code)?.points))){
-    out.textContent="Checking daily, 5-minute and 1-minute bars…";
+    out.innerHTML='<div class="assessment-copy"><h3 class="section-title">A. TECHNICAL</h3><p>Checking daily, 5-minute and 1-minute bars…</p></div>';
     try{
       const response=await fetch(assessmentEndpoint,{
         method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+assessmentToken},
@@ -1844,6 +1936,16 @@ async function showAssessment() {
       }else issues.request="HTTP "+response.status;
     }catch{issues.request="Network error or timeout";}
     if(request!==assessmentRequest)return;
+  }
+  if(inDetail){
+    const daily=await dailyPromise;
+    if(request!==assessmentRequest)return;
+    chooseDaily(context.technical,daily,code);
+    block=technicalBlock(context.technical);
+    const active=["1d","5m","1m"].filter(k=>context.technical[k]);
+    context.technical.availableIntervals=active;
+    context.technical.unavailableIntervals=["1d","5m","1m"].filter(k=>!context.technical[k]);
+    for(const k of context.technical.unavailableIntervals)delete context.technical[k];
     // Reduce low-ranked examples evenly only when the combined context exceeds the Worker budget.
     const groups=[context.ownership5Daily,...Object.values(context.horizons).flatMap(group=>
       Object.values(group).flatMap(period=>Object.values(period)))];
@@ -1868,15 +1970,15 @@ async function showAssessment() {
   document.querySelector("#assessment-context").textContent=code?"Stock Detail · "+code+" · "+(scope==="all"?"All timeframes":"1M only")+" · Daily 5%":"Screener · "+(screens[sub]||sub)+" · All views";
   document.querySelector("#copied").textContent="";
   if(inDetail){
-    const labels=["1d","5m","1m"].map(k=>k+" "+(context.technical[k]?context.technical[k].asOfWIB+" · "+context.technical[k].source+(context.technical[k].mode?" (price only)":""):"unavailable ("+(issues[k]||issues.request||"no valid bars")+")"));
+    const labels=["1d","5m","1m"].map(k=>k+" "+(context.technical[k]?context.technical[k].asOfWIB:"unavailable ("+(issues[k]||issues.request||"no valid bars")+")"));
     document.querySelector("#assessment-context").textContent+=" · WIB · "+labels.join(" · ");
   }
-  out.textContent=assessmentEndpoint?(assessmentToken?"Analyzing all views…":"Enter your AI service access token."):
-    "Gemini is disconnected. You can copy the analysis context, including the 5% and 1% ownership reports.";
+  status(assessmentEndpoint?(assessmentToken?"Analyzing all views…":"Enter your AI service access token."):
+    "Gemini is disconnected. You can copy the analysis context, including the 5% and 1% ownership reports.");
 
   if(!assessmentEndpoint||!assessmentToken)return;
   if(new TextEncoder().encode(JSON.stringify({context})).byteLength>30000){
-    out.textContent="This context exceeds the AI service limit. Use Copy analysis context to continue.";
+    status("This context exceeds the AI service limit. Use Copy analysis context to continue.");
     return;
   }
   try{
@@ -1886,25 +1988,26 @@ async function showAssessment() {
     });
     if(response.status===401 && request===assessmentRequest){assessmentToken="";connect.hidden=false;}
     if(response.status===422 && request===assessmentRequest){
-      out.textContent="The report exceeded the output limit. Try 1M only or copy the analysis context.";
+      status("The report exceeded the output limit. Try 1M only or copy the analysis context.");
       return;
     }
     if(response.status===413 && request===assessmentRequest) {
-      out.textContent="This context exceeds the AI service limit. Use Copy analysis context to continue.";
+      status("This context exceeds the AI service limit. Use Copy analysis context to continue.");
       return;
     }
     if(!response.ok)throw Error("AI endpoint");
     const {text}=await response.json();
     if(typeof text!=="string" || !text.trim())throw Error("AI result");
     if(request===assessmentRequest){
-      out.innerHTML=formatAssessment(text);
+      if(inDetail)renderStockReport(out,formatAssessment(text),block);
+      else out.innerHTML=formatAssessment(text);
       for(const title of out.querySelectorAll("h3")){
         if(/^[AB]\. (TECHNICAL|TRANSACTION ANALYSIS)$/i.test(title.textContent.trim()))title.classList.add("section-title");
       }
       out.scrollTop=0;
     }
   }catch{
-    if(request===assessmentRequest)out.textContent="Gemini is unavailable. You can still copy the analysis context.";
+    if(request===assessmentRequest)status("Gemini is unavailable. You can still copy the analysis context.");
   }
 }
 function changeField(field,value) {
