@@ -78,8 +78,17 @@ th{position:relative;overflow:hidden;text-overflow:ellipsis}
 .chart-hit{cursor:crosshair}.chart-hit:focus{outline:none;stroke:var(--ink);stroke-width:1}
 .update-line{margin:-5px 0 14px}.stock-update{margin-top:7px}
 #ai-fab{position:fixed;bottom:22px;right:24px;z-index:4;background:var(--accent);color:var(--bg);font-weight:750;border-radius:24px;box-shadow:0 4px 24px #0004}
-#assessment{position:fixed;inset:auto 22px 74px auto;margin:0;width:min(420px,calc(100vw - 32px))}
-#assessment .chat{max-height:310px;overflow:auto;white-space:pre-wrap;background:var(--bg);border-radius:9px;padding:12px;margin:12px 0}
+#assessment{position:fixed;inset:5vh auto auto 5vw;margin:0;width:min(720px,90vw);height:min(780px,88dvh);min-width:min(340px,90vw);min-height:min(330px,90dvh);max-width:92vw;max-height:92dvh;resize:both;overflow:auto;padding:16px}
+#assessment[open]{display:flex;flex-direction:column}
+#assessment .chat{flex:1 1 auto;min-height:90px}
+#assessment .controls{margin:3px 0}
+#assessment h2{display:flex;align-items:center;justify-content:space-between}
+#assessment.expanded{width:92vw!important;height:92dvh!important;resize:none}
+#assessment .assessment-copy h3.section-title{color:var(--accent);font-size:1.12rem;border-bottom:1px solid var(--line);padding-bottom:6px}
+.price-import{margin:0 0 14px;overflow-wrap:anywhere}
+.price-import summary{cursor:pointer}
+.price-import input{max-width:100%}
+#assessment .chat{overflow:auto;white-space:pre-wrap;background:var(--bg);border-radius:9px;padding:12px;margin:12px 0}
 .legend{margin-top:8px}
 #assessment-connect[hidden]{display:none}
 th,td{text-align:left}
@@ -179,7 +188,7 @@ svg [data-chart-detail]:focus-visible rect{stroke:var(--ink);stroke-width:2}
 <main class="shell" id="app"></main>
 <button id="ai-fab" type="button" data-action="ai" hidden>AI Assessment</button>
 <dialog id="assessment" aria-labelledby="assessment-title">
-  <h2 id="assessment-title">AI Assessment</h2>
+  <h2 id="assessment-title">AI Assessment <button type="button" id="ai-expand" aria-pressed="false">Expand</button></h2>
   <div class="stamp" id="assessment-context"></div>
   <div class="chat" id="assessment-output" role="status" aria-live="polite"></div>
   <form class="controls" id="assessment-connect" hidden>
@@ -193,6 +202,12 @@ svg [data-chart-detail]:focus-visible rect{stroke:var(--ink);stroke-width:2}
 const app = document.querySelector("#app");
 const nav = document.querySelector("#navigation");
 const assessment = document.querySelector("#assessment");
+document.querySelector("#ai-expand").addEventListener("click",event=>{
+  const expanded=assessment.classList.toggle("expanded");
+  event.currentTarget.textContent=expanded?"Restore":"Expand";
+  event.currentTarget.setAttribute("aria-pressed",String(expanded));
+});
+assessment.addEventListener("close",()=>{assessmentRequest++;});
 const locale = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const palette = ["#52e0bd","#7ba8ff","#ae98f6","#ffd280","#ff8298","#71cadf"];
 const format = value => Number.isFinite(value) ? locale.format(value) : "—";
@@ -1051,13 +1066,178 @@ function updateTickerSearch(input) {
   results.hidden=false;
   input.setAttribute("aria-expanded","true");
 }
+// OHLCV rows are [Unix seconds, open, high, low, close, volume].
+const wibStamp=t=>new Date((t+25200)*1000).toISOString().slice(0,16).replace("T"," ");
+const mean=values=>values.reduce((s,x)=>s+x,0)/values.length;
+function smoothed(values,n,alpha=2/(n+1)){
+  const result=Array(values.length).fill(null);
+  const start=values.findIndex(Number.isFinite);
+  if(start<0||values.length<start+n)return result;
+  let value=mean(values.slice(start,start+n));
+  result[start+n-1]=value;
+  for(let i=start+n;i<values.length;i++)result[i]=value=value+alpha*(values[i]-value);
+  return result;
+}
+function crossAt(a,b,rows){
+  for(let i=rows.length-1;i>=Math.max(1,rows.length-10);i--){
+    if(a[i-1]==null||b[i-1]==null)break;
+    const prev=a[i-1]-b[i-1],now=a[i]-b[i];
+    if(prev<=0&&now>0||prev>=0&&now<0)return [wibStamp(rows[i][0]),now>0?"up":"down"];
+  }
+  return null;
+}
+function technicalFrame(raw,interval,source,now=Date.now()/1000){
+  const daily=interval==="1d",seconds=interval==="1m"?60:300;
+  const valid=new Map();
+  for(const row of raw){
+    if(!Array.isArray(row)||row.length!==6||!row.every(Number.isFinite))continue;
+    const [t,o,h,l,c,v]=row;
+    if(t<=0||t>now||v<0||l<=0||l>Math.min(o,c)||h<Math.max(o,c))continue;
+    const stamp=wibStamp(t);
+    // Exclude the active intraday candle and today's daily bar before 16:30 WIB.
+    if(daily?stamp.slice(0,10)===wibStamp(now).slice(0,10)&&wibStamp(now).slice(11)<"16:30":
+      t+seconds>now||t%seconds!==0)continue;
+    valid.set(daily?stamp.slice(0,10):t,row);
+  }
+  const rows=[...valid.values()].sort((a,b)=>a[0]-b[0]);
+  const n=rows.length;
+  if(!n)return null;
+  const [t,,,,,volume]=rows.at(-1);
+  const prices=rows.map(r=>r[4]),diff=prices.map((p,i)=>i?p-prices[i-1]:null);
+  const gain=smoothed(diff.map(x=>x==null?null:Math.max(0,x)),14,1/14);
+  const loss=smoothed(diff.map(x=>x==null?null:Math.max(0,-x)),14,1/14);
+  const rsi=gain.map((g,i)=>g==null||g+loss[i]===0?null:100*g/(g+loss[i]));
+  const fast=smoothed(prices,12),slow=smoothed(prices,26);
+  const macd=slow.map((x,i)=>x==null?null:fast[i]-x),signal=smoothed(macd,9);
+  const ema20=smoothed(prices,20),ema50=smoothed(prices,50);
+  const tr=rows.map((r,i)=>Math.max(r[2]-r[3],Math.abs(r[2]-(prices[i-1]??r[4])),Math.abs(r[3]-(prices[i-1]??r[4]))));
+  const result={source,bars:n,asOfWIB:daily?wibStamp(t).slice(0,10):wibStamp(t),ageMinutes:Math.floor((now-t)/60),
+    last3:rows.slice(-3).map(([ts,...bar])=>[wibStamp(ts),...bar]),
+    returnPct:n>1?100*diff.at(-1)/prices.at(-2):null,
+    RSI14:rsi.slice(-2),MACD_12_26_9:signal.slice(-2).map((s,i)=>{
+      const m=macd[n-Math.min(n,2)+i];return [m,s,s==null?null:m-s];
+    }),macdCross:crossAt(macd,signal,rows),EMA20:ema20.at(-1),EMA50:ema50.at(-1),
+    emaCross:crossAt(ema20,ema50,rows),ATR14:smoothed(tr,14,1/14).at(-1)};
+  if(n>=20){
+    const p=prices.slice(-20),m=mean(p),width=2*Math.sqrt(mean(p.map(x=>(x-m)**2)));
+    result.BB20=[m-width,m,m+width];
+  }
+  if(daily){
+    result.returnsPct={};
+    const dates=rows.map(r=>wibStamp(r[0]).slice(0,10));
+    for(const range of Object.keys(ownershipTimeframes)){
+      const base=ownershipBaseline(dates.at(-1),dates,range);
+      const i=dates.indexOf(base);
+      if(i>=0)result.returnsPct[range]=[base,100*(prices.at(-1)/prices[i]-1)];
+    }
+  }
+  if(!daily){
+    const session=rows.filter(r=>wibStamp(r[0]).slice(0,10)===wibStamp(t).slice(0,10));
+    const vol=session.reduce((s,r)=>s+r[5],0);
+    result.sessionStartWIB=wibStamp(session[0][0]);
+    result.VWAP_observed=vol?session.reduce((s,r)=>s+(r[2]+r[3]+r[4])/3*r[5],0)/vol:null;
+  }
+  if(n>=21){
+    const prior=rows.slice(-21,-1),vol=mean(prior.map(r=>r[5]));
+    const high=Math.max(...prior.map(r=>r[2])),low=Math.min(...prior.map(r=>r[3]));
+    result.prior20={low,high,avgVolume:vol,relativeVolume:vol?volume/vol:null};
+    const returns=diff.slice(-20).map((d,i)=>d/prices[n-21+i]),vs=rows.slice(-20).map(r=>r[5]);
+    const centered=a=>{const m=mean(a);return a.map(x=>x-m);};
+    const x=centered(returns),y=centered(vs),norm=Math.hypot(...x)*Math.hypot(...y);
+    result.returnVolumeCorrelation20=norm?x.reduce((s,v,i)=>s+v*y[i],0)/norm:null;
+    // Approximate volume by typical-price bins, never represent this as trade-level volume.
+    const window=rows.slice(-20),lo=Math.min(...window.map(r=>r[3])),hi=Math.max(...window.map(r=>r[2]));
+    const step=(hi-lo)/12,bins=Array(12).fill(0);
+    if(step>0){
+      for(const r of window)bins[Math.max(0,Math.min(11,Math.floor(((r[2]+r[3]+r[4])/3-lo)/step)))]+=r[5];
+      const i=bins.indexOf(Math.max(...bins));
+      if(bins[i]>0)result.approxMaxVolumeZone20=[lo+i*step,lo+(i+1)*step];
+    }
+    const swing=rows.slice(-Math.min(60,n)),top=Math.max(...swing.map(r=>r[2])),bottom=Math.min(...swing.map(r=>r[3]));
+    const up=swing.findLastIndex(r=>r[2]===top)>swing.findLastIndex(r=>r[3]===bottom);
+    if(top>bottom)result.fib={bars:swing.length,bottom,top,leg:up?"up":"down",
+      levels382_50_618:[.382,.5,.618].map(f=>up?top-f*(top-bottom):bottom+f*(top-bottom))};
+    const pivots=direction=>{
+      const points=[];
+      for(let i=Math.max(2,n-60);i<n-2;i++){
+        if([-2,-1,1,2].every(k=>direction*(prices[i]-prices[i+k])>0))
+          points.push([wibStamp(rows[i][0]),prices[i],rsi[i],macd[i]]);
+      }
+      return points.length>=2?points.slice(-2):null;
+    };
+    result.pivotHigh=pivots(1);result.pivotLow=pivots(-1);
+  }
+  return JSON.parse(JSON.stringify(result,(_,v)=>typeof v==="number"?+v.toFixed(4):v));
+}
+const importedBars=new Map();
+function csvBars(text,interval,code){
+  const lines=text.trim().split(/\r?\n/);
+  const split=line=>line.split(",").map(v=>v.trim().replace(/^"|"$/g,""));
+  const fields=split(lines.shift()).map(k=>k.toLowerCase());
+  const indexes=[fields.findIndex(k=>["time","date","datetime","timestamp"].includes(k)),
+    ...["open","high","low","close","volume"].map(k=>fields.indexOf(k))];
+  if(indexes.includes(-1))throw Error("Expected time, open, high, low, close, volume.");
+  const symbol=fields.findIndex(k=>["ticker","symbol"].includes(k));
+  const rows=lines.filter(l=>l.trim()).map(line=>{
+    const cells=split(line);
+    if(symbol>=0&&![code,code+".JK","IDX:"+code].includes(cells[symbol]?.toUpperCase()))throw Error("Ticker mismatch.");
+    const [date,...rest]=indexes.map(i=>cells[i]);
+    const iso=/^\d{4}-\d\d-\d\d$/.test(date)?date+"T09:00:00+07:00":
+      /(?:Z|[+-]\d\d:?\d\d)$/.test(date)?date:date+"+07:00";
+    const t=/^\d{10}$/.test(date)?+date:/^\d{13}$/.test(date)?+date/1000:Date.parse(iso)/1000;
+    const [o,h,l,c,v]=rest.map(Number);
+    if(!Number.isFinite(t)||rest.some(x=>!x||!Number.isFinite(+x))||l<=0||l>Math.min(o,c)||h<Math.max(o,c)||v<0)
+      throw Error("Invalid OHLCV row.");
+    return [t,o,h,l,c,v];
+  }).sort((a,b)=>a[0]-b[0]);
+  const gaps=rows.slice(1).map((r,i)=>r[0]-rows[i][0]);
+  const minGap=Math.min(...gaps);
+  if(!gaps.length||minGap<(interval==="1d"?80000:1)||interval!=="1d"&&minGap!==(interval==="1m"?60:300))
+    throw Error("Check the selected interval and timestamps.");
+  return rows;
+}
+function technicalControls(code){
+  const names=Object.keys(importedBars.get(code)||{});
+  return '<details class="stamp price-import"><summary>Technical data · '+escape(code)+' · '+(names.length?"CSV: "+names.join(", "):"Automatic")+'</summary>'+
+    '<div class="controls"><label>Optional CSV <select id="bar-interval"><option value="1d">Daily</option><option value="5m">5 min</option><option value="1m">1 min</option></select></label>'+
+    '<input aria-label="Import OHLCV" id="bar-file" type="file" accept=".csv">'+
+    '<button type="button" id="bar-clear">Clear CSV</button></div>'+
+    '<p id="bar-status" role="status">Time, Open, High, Low, Close, Volume. Use ISO dates (WIB) or Unix seconds. CSV overrides automatic data for this ticker and interval until reload.</p></details>';
+}
+app.addEventListener("change",async event=>{
+  if(event.target.id!=="bar-file")return;
+  const file=event.target.files[0],code=view.ticker,interval=app.querySelector("#bar-interval").value;
+  if(!file)return;
+  try{
+    if(file.size>5000000)throw Error("Maximum CSV size is 5 MB.");
+    const rows=csvBars(await file.text(),interval,code);
+    if(!technicalFrame(rows,interval,"CSV"))throw Error("No completed bars.");
+    importedBars.set(code,{...importedBars.get(code),[interval]:rows});
+    if(view.page==="detail"&&view.ticker===code)render();
+  }catch(error){if(event.target.isConnected)app.querySelector("#bar-status").textContent=error.message;}
+});
+app.addEventListener("click",event=>{
+  if(event.target.id==="bar-clear"){importedBars.delete(view.ticker);render();}
+});
+function priceContext(code,remote={},scope=view.aiRange){
+  const local=importedBars.get(code)||{};
+  const result={ticker:code,currency:"IDR",checkedWIB:wibStamp(Date.now()/1000)};
+  for(const key of ["1d","5m","1m"]){
+    result[key]=technicalFrame(local[key]||remote[key]||[],key,local[key]?"CSV":"Yahoo Finance");
+  }
+  if(result["1d"]&&scope!=="all"){
+    const base=result["1d"].returnsPct["1M"];
+    result["1d"].returnsPct=base?{"1M":base}:{};
+  }
+  return result;
+}
 function stockPage() {
   const stock=screenRows.find(row=>row.code===view.ticker)||{code:view.ticker};
   const name=typeof stock.name==="string"&&!stock.name.startsWith("#")&&stock.name!==stock.code?stock.name:"";
   const source={summary:"screen",types:"screen",balance:"balance",investor:"investor",own5:"own5",own1:"own1"}[view.detail];
   const head=heading(escape(stock.code)+(name?" · "+escape(name):""),
     escape(stock.sector||"")+updateLine(source,"stock-update"),
-    tickerSearch()+'<label>AI Assessment '+select("aiRange",{"1M":"1M only",all:"All timeframes"},view.aiRange,"AI assessment timeframe")+'</label>')+
+    tickerSearch()+'<label>AI Assessment '+select("aiRange",{"1M":"1M only",all:"All timeframes"},view.aiRange,"AI assessment timeframe")+'</label>')+technicalControls(stock.code)+
     `<div class="tabs" aria-label="Stock detail views">${tabs(details,"detail",view.detail)}</div>`;
   if(view.detail==="summary"){
     const chart=panel("Price Chart · "+escape(stock.code),null,`<tv-advanced-chart symbol="IDX:${escape(stock.code)}" interval="1D"
@@ -1337,13 +1517,24 @@ PERIODE, SATUAN, DAN VALIDASI
 - Konversi porsi skala 0–1 menjadi persen. Pertahankan skala 0–100 dan nilai changePP serta foreignChangePP yang sudah dalam poin persentase. Gunakan koma desimal, titik ribuan, “lembar” dan “pp”. Hitung selisih bila kedua nilai tersedia. Null berarti data tidak tersedia.
 - Jika jumlah saham berubah sementara persentase yang ditampilkan sama, laporkan keduanya. Jika rincian berbeda dari agregat, nyatakan perbedaannya. Hitung ulang distribusi hanya jika semua baris tersedia dan basisnya jelas. Jelaskan keterbatasan yang dapat mengubah kesimpulan.
 `;
-function assessmentContext(inDetail, sub, code) {
+const technicalInstructions=`
+FORMAT KHUSUS STOCK DETAIL (menggantikan urutan lama, pertahankan semua aturan bukti transaksi)
+- Setelah pembuka, Rekomendasi dan Kesimpulan dua kalimat, tulis tepat <h3>A. TECHNICAL</h3> lalu <h3>B. TRANSACTION ANALYSIS</h3> sebagai dua bagian terpisah. Jangan beri nomor pada A dan B. Rekomendasi menyintesis bukti harga, volume dan transaksi. Jika bertentangan atau data teknikal usang, jelaskan keterbatasan dan jangan memaksakan sinyal kuat.
+- A: gunakan technical saja, sebut sumber, waktu WIB dan harga IDR. Bedakan daily, 5 menit, 1 menit. Null berarti tidak tersedia. Jangan menyimpulkan kondisi real-time, jangan membaca widget. Bila interval kosong, sebut sekali lalu lanjutkan. Jika seluruhnya kosong, jangan buat level harga, jelaskan rekomendasi hanya dari kepemilikan.
+- returnsPct adalah [tanggal penutupan acuan, return %] terhadap akhir bulan acuan. Uraikan price action, pola candle, support/resistance high-low 20 bar sebelumnya, breakout/breakdown berdasarkan close dan volume relatif, anomali dan korelasi return-volume. last3 berurutan [waktu,O,H,L,C,V]. Zona volume adalah perkiraan dari harga tipikal, VWAP hanya mencakup bar sesi yang tersedia.
+- Bandingkan RSI Wilder 14 dan MACD 12/26/9 dua bar terakhir [garis,sinyal,histogram], persilangan EMA20/50, Bollinger 20 ±2σ, ATR14, Fibonacci 38,2/50/61,8%. Divergensi hanya jika dua pivot sejenis [waktu,close,RSI,MACD] mendukung. Prioritaskan konfluensi dan bukti berlawanan, hindari menghitung indikator berkorelasi sebagai bukti independen.
+- Bila bukti cukup, berikan skenario swing kondisional, harga pemicu dan konfirmasi volume, entry, invalidasi/stop, target berbasis level, serta reward/risk = (target-entry)/(entry-stop) untuk long (target > entry > stop), sebelum biaya. Sertakan skenario gagal. Jangan mengarang probabilitas atau menjanjikan markup.
+- B: gunakan subjudul bernomor 1. Tipe Investor, 2. Klasifikasi Investor BEI, 3. Balance Position KSEI, 4. Kepemilikan 1%, 5. Ownership 5% Daily dengan tanggal masing-masing. Pada mode semua periode kelompokkan 1M/3M, 6M/9M, YTD/1Y di dalam tiap sumber bulanan. Cantumkan nama kelompok atau pemegang secara lengkap bersama angka. Jangan tampilkan klausa dengan nama kosong. Sajikan sinyal harian 5% sekali. Bedakan tanggal harga dari periode kepemilikan.
+`;
+function assessmentContext(inDetail, sub, code, technical) {
   const context={tab:inDetail?"Stock Detail":"Screener",
     subtab:(inDetail?details:screens)[sub]||sub,ticker:code||null,
     analysisFocus:assessmentInstructions,screenerPeriods:{...screenPeriods,...workbookPeriods}};
   const recordGroups=[];
   let shortlist;
   if(inDetail) {
+    context.analysisFocus+=technicalInstructions;
+    context.technical=technical||priceContext(code);
     for(let limit=6;limit>=1;limit--){
       Object.assign(context,stockAssessment(code,limit));
       if(new TextEncoder().encode(JSON.stringify({context})).byteLength<=29000)break;
@@ -1513,15 +1704,59 @@ function formatAssessment(text) {
 async function showAssessment() {
   const inDetail=view.page==="detail", sub=inDetail?view.detail:view.screen;
   const code=inDetail?view.ticker:"";
-  const context=assessmentContext(inDetail,sub,code);
   const request=++assessmentRequest;
-  const {analysisFocus,...assessmentData}=context;
-  assessmentPrompt=analysisFocus+"\n\n"+JSON.stringify(assessmentData,null,2);
-  document.querySelector("#assessment-context").textContent=code?"Stock Detail · "+code+" · "+(view.aiRange==="all"?"All timeframes":"1M only")+" · Daily 5%":"Screener · "+(screens[sub]||sub)+" · All views";
-  document.querySelector("#copied").textContent="";
   const out=document.querySelector("#assessment-output");
   const connect=document.querySelector("#assessment-connect");
-  connect.hidden=!assessmentEndpoint || !!assessmentToken;
+  const copy=document.querySelector("#copy");
+  copy.disabled=true;
+  assessmentPrompt="";
+  out.textContent="Preparing analysis…";
+  document.querySelector("#assessment-context").textContent=code||screens[sub];
+  document.querySelector("#copied").textContent="";
+  connect.hidden=!assessmentEndpoint||!!assessmentToken;
+  if(!assessment.open)assessment.show();
+  const scope=view.aiRange;
+  const context=assessmentContext(inDetail,sub,code);
+  if(inDetail&&assessmentEndpoint&&assessmentToken&&Object.keys(importedBars.get(code)||{}).length<3){
+    out.textContent="Checking daily, 5-minute and 1-minute bars…";
+    try{
+      const response=await fetch(assessmentEndpoint,{
+        method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+assessmentToken},
+        body:JSON.stringify({technicalTicker:code}),signal:AbortSignal.timeout(11000)
+      });
+      if(response.ok){
+        const payload=await response.json();
+        if(payload.ticker===code&&payload.bars)context.technical=priceContext(code,payload.bars,scope);
+      }
+    }catch{} // The ownership context and any CSV series remain usable.
+    if(request!==assessmentRequest)return;
+    // Reduce low-ranked examples evenly only when the combined context exceeds the Worker budget.
+    const groups=[context.ownership5Daily,...Object.values(context.horizons).flatMap(group=>
+      Object.values(group).flatMap(period=>Object.values(period)))];
+    const bytes=()=>new TextEncoder().encode(JSON.stringify({context})).byteLength;
+    for(let limit=5;limit>=2&&bytes()>29500;limit--){
+      for(const group of groups)if(group?.largest?.length>limit)group.largest.length=limit;
+    }
+    const size=()=>new TextEncoder().encode(JSON.stringify({context})).byteLength;
+    for(const field of ["pivotLow","pivotHigh","fib","approxMaxVolumeZone20","last3"]){
+      for(const interval of ["1m","5m","1d"]){
+        const frame=context.technical[interval];
+        if(frame&&size()>29500){
+          if(field==="last3")frame.last3=frame.last3.slice(-1);
+          else delete frame[field];
+        }
+      }
+    }
+  }
+  copy.disabled=false;
+  const {analysisFocus,...assessmentData}=context;
+  assessmentPrompt=analysisFocus+"\n\n"+JSON.stringify(assessmentData,null,2);
+  document.querySelector("#assessment-context").textContent=code?"Stock Detail · "+code+" · "+(scope==="all"?"All timeframes":"1M only")+" · Daily 5%":"Screener · "+(screens[sub]||sub)+" · All views";
+  document.querySelector("#copied").textContent="";
+  if(inDetail){
+    const labels=["1d","5m","1m"].map(k=>k+" "+(context.technical[k]?.asOfWIB||"unavailable"));
+    document.querySelector("#assessment-context").textContent+=" · WIB · "+labels.join(" · ");
+  }
   out.textContent=assessmentEndpoint?(assessmentToken?"Analyzing all views…":"Enter your AI service access token."):
     "Gemini is disconnected. You can copy the analysis context, including the 5% and 1% ownership reports.";
   if(!assessment.open) assessment.show();
@@ -1533,9 +1768,13 @@ async function showAssessment() {
   try{
     const response=await fetch(assessmentEndpoint,{
       method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+assessmentToken},
-      body:JSON.stringify({context}),signal:AbortSignal.timeout(25000)
+      body:JSON.stringify({context}),signal:AbortSignal.timeout(inDetail?62000:25000)
     });
     if(response.status===401 && request===assessmentRequest){assessmentToken="";connect.hidden=false;}
+    if(response.status===422 && request===assessmentRequest){
+      out.textContent="The report exceeded the output limit. Try 1M only or copy the analysis context.";
+      return;
+    }
     if(response.status===413 && request===assessmentRequest) {
       out.textContent="This context exceeds the AI service limit. Use Copy analysis context to continue.";
       return;
@@ -1543,7 +1782,13 @@ async function showAssessment() {
     if(!response.ok)throw Error("AI endpoint");
     const {text}=await response.json();
     if(typeof text!=="string" || !text.trim())throw Error("AI result");
-    if(request===assessmentRequest)out.innerHTML=formatAssessment(text);
+    if(request===assessmentRequest){
+      out.innerHTML=formatAssessment(text);
+      for(const title of out.querySelectorAll("h3")){
+        if(/^[AB]\. (TECHNICAL|TRANSACTION ANALYSIS)$/i.test(title.textContent.trim()))title.classList.add("section-title");
+      }
+      out.scrollTop=0;
+    }
   }catch{
     if(request===assessmentRequest)out.textContent="Gemini is unavailable. You can still copy the analysis context.";
   }
@@ -1589,7 +1834,7 @@ app.addEventListener("change", event => {
     app.querySelector(`[data-owner="${owner}"][data-column="${index}"]`)?.focus();
     return;
   }
-  if (!event.target.matches("select")) return;
+  if (!event.target.matches("select[data-field]")) return;
   const {field} = event.target.dataset;
   changeField(field,event.target.value);
   render(field);
