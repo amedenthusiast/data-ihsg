@@ -1,0 +1,124 @@
+name: Refresh technical history
+on:
+  schedule:
+    - cron: '58 9 * * 1-5'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/technical-history.yml]
+permissions:
+  contents: read
+concurrency: technical-history
+jobs:
+  prices:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: idx-data-snapshots
+          persist-credentials: false
+          sparse-checkout: dashboard.json.gz
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          ref: technical-snapshots
+          path: archive
+          persist-credentials: false
+          sparse-checkout: daily
+      - name: Collect validated daily bars with IDX CLI
+        env:
+          IDX_HISTORY_PROVIDER: yahoo
+        run: |
+          npm install --prefix "$RUNNER_TEMP/idx" idx-cli@0.5.1
+          export PATH="$RUNNER_TEMP/idx/node_modules/.bin:$PATH"
+          idx --version
+          python - <<'PY'
+          import datetime as dt, gzip, json, math, os, re, subprocess, time
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+          zone = ZoneInfo("Asia/Jakarta")
+          today = dt.datetime.now(zone).date()
+          root = Path("archive/daily")
+          data = json.loads(gzip.decompress(Path("dashboard.json.gz").read_bytes()))
+          codes = {r["code"] for r in data["screen"] if re.fullmatch("[A-Z0-9]{4}", r["code"])}
+          start = time.monotonic()
+          ok = failed = streak = 0
+
+          def bars_for(code):
+              result = subprocess.run(["idx","-o","json","stocks","history",code,"--period","1y"],
+                                      text=True, capture_output=True, timeout=25)
+              if re.search(r'RATELIMITED|HTTP 429|HTTP 403|UPSTREAMBLOCKED',result.stdout+result.stderr,re.I):
+                  raise PermissionError("Source unavailable")
+              if result.returncode:
+                  raise ValueError("CLI error")
+              doc = json.loads(result.stdout)
+              if isinstance(doc,dict) and doc.get("stale"):
+                  raise ValueError("Stale")
+              rows = doc if isinstance(doc,list) else doc["data"]
+              out = {}
+              for r in rows:
+                  d = dt.date.fromisoformat(r["date"][:10])
+                  if d > today or r.get("symbol",code) not in (code,code+".JK"):
+                      raise ValueError("Wrong date or symbol")
+                  o,h,l,c,v = (r[k] for k in ("open","high","low","close","volume"))
+                  if not all(math.isfinite(x) for x in (o,h,l,c,v)) or not 0<l<=min(o,c)<=max(o,c)<=h or v<0:
+                      raise ValueError("Invalid OHLCV")
+                  stamp = int(dt.datetime.combine(d,dt.time(9),zone).timestamp())
+                  out[stamp] = [stamp,o,h,l,c,v]
+              return [out[k] for k in sorted(out)]
+
+          # Refresh existing archives first. Never replace a good series with a partial response.
+          for code in sorted(codes,key=lambda c:(not (root/(c+".json")).exists(),c)):
+              if time.monotonic()-start>3000 or streak>=6:
+                  break
+              path = root/(code+".json")
+              try:
+                  rows = bars_for(code)
+                  if len(rows)<34:
+                      failed+=1
+                      continue
+                  old = json.loads(path.read_text())["daily"] if path.exists() else []
+                  if old and (rows[-1][0]<old[-1][0] or len(rows)<0.85*len(old)):
+                      raise ValueError("Regressing history")
+                  path.write_text(json.dumps(dict(ticker=code,source="IDX CLI / Yahoo",daily=rows),separators=(",",":")))
+                  ok+=1
+                  streak=0
+              except PermissionError:
+                  print("::warning::Provider refused or rate limited. Stopping without retries.")
+                  break
+              except (ValueError,TypeError,KeyError,IndexError,subprocess.TimeoutExpired):
+                  failed+=1
+                  streak+=1
+              finally:
+                  time.sleep(2)
+          print(f"Validated {ok}/{len(codes)} stocks, {failed} skipped. Prior files preserved.")
+          if not ok:
+              raise SystemExit("No valid series received")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: price-history
+          path: archive/daily/*.json
+          retention-days: 1
+  save:
+    needs: prices
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: technical-snapshots
+      - uses: actions/download-artifact@v4
+        with:
+          name: price-history
+          path: daily
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- daily/*.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Refresh validated daily price history"
+          git push origin HEAD:technical-snapshots
