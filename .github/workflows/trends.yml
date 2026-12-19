@@ -32,9 +32,7 @@ jobs:
           path: source
           persist-credentials: false
           sparse-checkout: scripts
-      - run: |
-          sed -i 's/priority+sorted(codes-set(priority),key=lambda c:(age(c),c))/priority/' source/scripts/trends.py
-          python -u source/scripts/trends.py
+      - run: python -u source/scripts/trends.py
       - uses: actions/upload-artifact@v4
         with:
           name: price-history
