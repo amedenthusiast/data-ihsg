@@ -179,6 +179,9 @@ svg [data-chart-detail]:focus-visible rect{stroke:var(--ink);stroke-width:2}
 .brief-grid ul{list-style:none;padding:0;margin:4px 0}
 .brief-grid li{padding:6px 0;border-top:1px solid var(--line);font-size:13px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .brief-grid button{padding:3px 7px;margin-right:4px}
+.trend-body li{margin:7px 0;line-height:1.6;font-variant-numeric:tabular-nums}
+.trend-body ul{padding-left:18px}.compare-trend{margin-top:12px}.compare-trend summary{color:var(--accent);cursor:pointer}
+.view-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0}.view-row strong{min-width:125px}.view-row label{text-transform:capitalize}
 </style>
 </head>
 <body>
@@ -570,6 +573,153 @@ function latestIndex(prices){
   return integer(last.price)+' <span class="daily-delta '+(diff?tone(diff):"")+'" title="1D · '+escape(prior.date+" → "+last.date)+'">1D '+
     signed(diff)+' ('+(diff>0?"▲ ":diff<0?"▼ ":"")+pct(Math.abs(diff)*100/prior.price)+')</span>';
 }
+
+// Use the same closed sessions as the detailed daily analysis, grouped by Jakarta date.
+function trendFrames(rows,now){
+  const stamp=wibStamp(now),today=stamp.slice(0,10);
+  function read(bars){
+    if(!bars.length)return null;
+    const p=bars.map(r=>r[4]),close=p.at(-1);
+    const {indicators:i}=momentum(bars,p,p.map((x,k)=>k?x-p[k-1]:null));
+    const [macd,signal,hist]=i.MACD_12_26_9.at(-1),rsi=i.RSI14.at(-1);
+    const direction=i.EMA20==null||rsi==null?null:
+      close>i.EMA20&&rsi>50&&(hist==null||hist>0)?1:
+      close<i.EMA20&&rsi<50&&(hist==null||hist<0)?-1:0;
+    return {end:wibStamp(bars.at(-1)[0]).slice(0,10),bars:p.length,close,
+      changePct:p.length>1?100*(close/p.at(-2)-1):null,EMA20:i.EMA20,RSI14:rsi,macd,signal,direction};
+  }
+  function group(month){
+    const groups=new Map();
+    for(const row of rows){
+      const d=wibStamp(row[0]).slice(0,10),date=new Date(d);
+      const friday=new Date(+date+(4-(date.getUTCDay()+6)%7)*86400000).toISOString().slice(0,10);
+      const key=month?d.slice(0,7):friday;
+      if(month?key>=today.slice(0,7):key>today||key===today&&stamp.slice(11)<"16:30")continue;
+      groups.set(key,row);
+    }
+    // Ignore the first potentially incomplete period.
+    return read([...groups.values()].slice(1));
+  }
+  return {daily:read(rows),weekly:group(false),monthly:group(true)};
+}
+const trendCache=new Map(),viewsByCode=new Map(),trendKeys=["daily","weekly","monthly"];
+async function longHistory(code){
+  if(!/^[A-Z0-9]{4}$/.test(code))return null;
+  const hit=trendCache.get(code);
+  if(hit&&Date.now()-hit.time<300000)return hit.task;
+  const task=(async()=>{
+    try{
+      const response=await fetch("https://raw.githubusercontent.com/amedenthusiast/data-ihsg/technical-snapshots/trends/"+code+".json",
+        {credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(7500)});
+      if(!response.ok)return null;
+      const doc=await response.json();
+      if(doc.ticker!==code||!Array.isArray(doc.daily)||doc.daily.length>1600)return null;
+      const f=technicalFrame(doc.daily,"1d","Yahoo Finance · 5Y");
+      if(f&&/^equities\/[a-z0-9-]+-technical$/.test(doc.path))f.invPath=doc.path;
+      return f;
+    }catch{return null;}
+  })();
+  trendCache.set(code,{time:Date.now(),task});
+  return task;
+}
+async function bestHistory(code,scope){
+  const local=importedBars.get(code)?.["1d"];
+  if(local)return technicalFrame(local,"1d",local.provider||"CSV");
+  const [long,backup]=await Promise.all([longHistory(code),code==="IHSG"?null:archiveDaily(code,scope)]);
+  if(long&&(!backup||long.asOfWIB>=backup.asOfWIB)){
+    const f={...long};
+    if(scope!=="all")f.returnsPct=f.returnsPct["1M"]?{"1M":f.returnsPct["1M"]}:{};
+    return f;
+  }
+  if(backup){
+    retainClosedPeriods(backup,long);
+    return backup;
+  }
+  if(code==="IHSG"){
+    const rows=market.filter(r=>r.price>0).map(r=>[Date.parse(r.date+"T09:00:00+07:00")/1000,0,0,0,r.price,0]);
+    if(rows.length)return {trends:trendFrames(rows,Date.now()/1000),source:"IDX · closes only",asOfWIB:wibStamp(rows.at(-1)[0]).slice(0,10)};
+  }
+  return null;
+}
+function trendMarkup(frame,id=false){
+  const fmt=n=>Number.isFinite(n)?n.toLocaleString(id?"id-ID":"en-US",{maximumFractionDigits:2}):"—";
+  const names=id?["Harian","Mingguan","Bulanan"]:["Daily","Weekly","Monthly"];
+  const dirs=trendKeys.map(k=>frame?.trends?.[k]?.direction);
+  const summary=dirs.map((d,i)=>names[i]+" "+(d==null?(id?"belum cukup data":"insufficient history"):
+    d>0?(id?"naik":"up"):d<0?(id?"turun":"down"):(id?"campuran":"mixed"))).join(" · ");
+  const move=frame?.trends?.daily?.changePct;
+  const rebound=move>0&&dirs[1]===-1&&dirs[2]===-1;
+  const pullback=move<0&&dirs[1]===1&&dirs[2]===1;
+  const conclusion=rebound?(id?"Kenaikan terakhir belum membalikkan tren mingguan dan bulanan.":"The latest gain has yet to reverse the weekly and monthly decline."):
+    pullback?(id?"Penurunan terakhir terjadi dalam tren mingguan dan bulanan yang masih naik.":"The latest decline comes within weekly and monthly uptrends."):
+    dirs.includes(1)&&dirs.includes(-1)?(id?"Sinyal antarperiode berlawanan.":"Timeframes disagree."):
+    dirs[0]&&dirs.every(d=>d===dirs[0])?(id?"Ketiga tren searah.":"All three trends agree."):"";
+  const lines=trendKeys.map((k,i)=>{
+    const f=frame?.trends?.[k],d=dirs[i];
+    return '<li><strong class="'+(d?tone(d):"")+'">'+names[i]+(d==null?"":d>0?" ▲":d<0?" ▼":" ↔")+'</strong> · '+
+      (f?f.end+" · "+fmt(f.close)+(f.changePct==null?"":" ("+fmt(f.changePct)+"%)")+" · EMA20 "+fmt(f.EMA20)+
+      " · RSI14 "+fmt(f.RSI14)+" · MACD "+fmt(f.macd)+" / "+fmt(f.signal)+(f.source?" · "+escape(f.source):""):"—")+"</li>";
+  });
+  const stale=frame?.historicalOnly||frame&&(market.at(-1)?.date>frame.asOfWIB||Date.now()-Date.parse(frame.asOfWIB+"T16:30:00+07:00")>345600000);
+  return '<div class="trend-body"><strong>'+summary+'</strong> '+conclusion+'<ul>'+lines.join("")+'</ul><p class="stamp">'+
+    escape(frame?.source||"—")+(stale?(id?" · Historis":" · Historical"):"")+
+    (id?" · Periode selesai. MACD / sinyal.":" · Completed periods. MACD / signal. Trend requires agreement between close vs EMA20, RSI vs 50 and MACD vs signal when available.")+'</p></div>';
+}
+function trendPanel(code){
+  if(!/^[A-Z0-9]{4}$/.test(code))return "";
+  const idx=code==="IHSG",symbol=idx?"COMPOSITE":code;
+  const inv=({MDKA:"equities/merdeka-copper-gold-tbk-pt-technical",BBRI:"equities/bank-rakyat-in-technical",IHSG:"indices/idx-composite-technical"})[code]||"search/?q="+code;
+  const links='<a class="cli-link" href="https://finance.yahoo.com/quote/'+(idx?"%5EJKSE":code+".JK")+'/" target="_blank" rel="noopener">Yahoo Finance ↗</a> · '+
+    '<a class="cli-link" id="inv-link" href="https://id.investing.com/'+inv+'" target="_blank" rel="noopener">Investing.com ↗</a> · '+
+    '<a class="cli-link" href="https://id.tradingview.com/symbols/IDX-'+symbol+'/technicals/" target="_blank" rel="noopener">TradingView ↗</a>';
+  const controls=["Investing.com","TradingView"].map(provider=>'<div class="view-row"><strong>'+provider+'</strong>'+
+    trendKeys.map(k=>'<label>'+k+' <select data-provider="'+provider+'" data-period="'+k+'">'+
+      ["—","Bullish","Mixed","Bearish"].map(v=>'<option'+(viewsByCode.get(code)?.[provider]?.[k]===v?' selected':'')+'>'+v+'</option>').join("")+'</select></label>').join("")+'</div>').join("");
+  return panel("Technical trends · "+code,null,'<div data-trends="'+code+'">Checking price history…</div>'+
+    '<details class="compare-trend"><summary>Compare sources · TradingView &amp; Investing.com</summary>'+links+
+    '<p class="stamp">Record your interpretation for this session. Stock assessments include these notes. External widgets may include unfinished periods.</p>'+controls+
+    '<div class="view-summary"></div><div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div>'+
+    '<div class="tradingview-widget-copyright"><a class="cli-link" href="https://www.tradingview.com/symbols/IDX-'+symbol+'/technicals/" target="_blank" rel="noopener nofollow">'+symbol+' technical analysis by TradingView</a></div></div></details>');
+}
+async function showTrends(){
+  const el=app.querySelector("[data-trends]");
+  if(!el)return;
+  const code=el.dataset.trends,details=app.querySelector(".compare-trend");
+  function refresh(){
+    const views=Object.values(viewsByCode.get(code)||{});
+    details.querySelector(".view-summary").textContent=trendKeys.map(k=>{
+      const a=views.map(v=>v[k]).filter(Boolean);
+      return a.length?k+" · "+(new Set(a).size===1?a[0]:"Conflicting views")+" ("+a.length+"/2)":"";
+    }).filter(Boolean).join(" | ");
+  }
+  refresh();
+  details.onchange=e=>{
+    const {provider,period}=e.target.dataset;
+    if(!provider)return;
+    const notes=viewsByCode.get(code)||{};
+    notes[provider]??={};
+    if(e.target.value==="—")delete notes[provider][period];
+    else notes[provider][period]=e.target.value;
+    if(!Object.keys(notes[provider]).length)delete notes[provider];
+    viewsByCode.set(code,notes);
+    refresh();
+  };
+  details.ontoggle=()=>{
+    if(!details.open||details.dataset.loaded)return;
+    details.dataset.loaded="yes";
+    const script=document.createElement("script");
+    script.src="https://s3.tradingview.com/external-embedding/embed-widget-technical-analysis.js";
+    script.async=true;
+    script.textContent=JSON.stringify({interval:"1D",width:"100%",height:420,isTransparent:true,
+      symbol:"IDX:"+(code==="IHSG"?"COMPOSITE":code),showIntervalTabs:true,displayMode:"single",
+      colorTheme:document.documentElement.dataset.theme==="light"?"light":"dark",locale:"en"});
+    details.querySelector(".tradingview-widget-container").append(script);
+  };
+  const frame=await bestHistory(code,"all");
+  if(!el.isConnected)return;
+  if(frame?.invPath)details.querySelector("#inv-link").href="https://id.investing.com/"+frame.invPath;
+  el.innerHTML=trendMarkup(frame);
+}
 function marketPage() {
   const range=view.range;
   const widgetRange=range==="1Y"?"12M":range;
@@ -577,7 +727,7 @@ function marketPage() {
     <p class="stamp"><a class="cli-link" href="https://www.tradingview.com/symbols/IDX-COMPOSITE/" target="_blank" rel="noopener">Open chart on TradingView ↗</a></p>`);
   const head=heading("IHSG Price & Foreign Flow","",select("range",marketRanges,range,"Chart period"));
   const latest=market.at(-1);
-  if(!latest)return head+chart;
+  if(!latest)return head+chart+trendPanel("IHSG");
   const start=marketPeriod(range,latest.date);
   const points=market.filter(row=>row.date>=start);
   const prices=market.filter(row=>row.price>0);
@@ -602,7 +752,7 @@ function marketPage() {
     ["Net foreign flow "+range,flowCount?moneyT(running):"—","market",tone(running)]
   ])+
     updateLine("market","update-line")+
-    `<p class="stamp">${dates}${ref}${incomplete}</p>`+chart+
+    `<p class="stamp">${dates}${ref}${incomplete}</p>`+chart+trendPanel("IHSG")+
     panel("Foreign Flow · "+range,null,`<p class="stamp">Daily (left) · Cumulative from period start (right) · IDR trillions · ${flowCount} sessions with data</p>`+
       plotFrame(flows,[["Daily",palette[0]],["Cumulative","#f59e0b"]],"flow","T"))+
     panel("Foreign / Local Participation · "+range,null,plotFrame(points.map(row=>({date:row.date,values:[row.foreign,row.local]})),
@@ -1210,6 +1360,7 @@ function technicalFrame(raw,interval,source,now=Date.now()/1000){
     };
     result.pivotHigh=pivots(1);result.pivotLow=pivots(-1);
   }
+  if(daily)result.trends=trendFrames(rows,now);
   return JSON.parse(JSON.stringify(result,(_,v)=>typeof v==="number"?+v.toFixed(4):v));
 }
 const importedBars=new Map();
@@ -1346,7 +1497,7 @@ function stockPage() {
   if(view.detail==="summary"){
     const chart=panel("Price Chart · "+escape(stock.code),null,`<tv-advanced-chart symbol="IDX:${escape(stock.code)}" interval="1D"
       timezone="Asia/Jakarta" studies='["STD;Stochastic_RSI","STD;MACD"]' allow-symbol-change></tv-advanced-chart>`);
-    return head+stockSummary(stock)+chart;
+    return head+stockSummary(stock)+trendPanel(stock.code)+chart;
   }
   const body={
     types:()=>typeDetail(stock.code),
@@ -1456,6 +1607,7 @@ function render(focusField) {
   document.querySelector("#ai-fab").hidden = !["screen","detail"].includes(view.page);
   nav.innerHTML = tabs(pages,"page",view.page);
   app.innerHTML = ({ihsg:marketPage,screen:screenPage,detail:stockPage})[view.page]();
+  showTrends();
   if (focusField) app.querySelector(`[data-field="${focusField}"]`)?.focus();
 }
 let assessmentPrompt="";
@@ -1624,6 +1776,7 @@ PERIODE, SATUAN, DAN VALIDASI
 const technicalInstructions=`
 FORMAT KHUSUS STOCK DETAIL (menggantikan urutan lama, pertahankan semua aturan bukti transaksi)
 - Setelah pembuka, Rekomendasi dan Kesimpulan dua kalimat, tulis tepat <h3>A. TECHNICAL</h3> lalu <h3>B. TRANSACTION ANALYSIS</h3> sebagai dua bagian terpisah. Jangan beri nomor pada A dan B. Rekomendasi menyintesis bukti harga, volume dan transaksi. Jika bertentangan atau data teknikal usang, jelaskan keterbatasan dan jangan memaksakan sinyal kuat.
+- Awali A dengan satu kesimpulan tren harian, mingguan, bulanan dari technical["1d"].trends dalam kedua mode. Gunakan tanggal dan angka tiap periode selesai. direction 1 naik, -1 turun, 0 campuran, null belum cukup. Bedakan pantulan harian dari pembalikan mingguan/bulanan. Utamakan mingguan untuk swing dan bulanan untuk konteks, intraday hanya pelengkap. userViews adalah interpretasi pengguna, bukan data langsung. Bandingkan bila ada. Jangan klaim widget terbaca.
 - A: gunakan technical saja, sebut sumber, waktu WIB dan harga IDR. Bedakan daily, 5 menit, 1 menit. Null berarti tidak tersedia. Jangan menyimpulkan kondisi real-time, jangan membaca widget. Bila interval kosong, sebut sekali lalu lanjutkan. Untuk mode close-only, lastCloses berisi waktu awal interval dan harga sampel terakhir. Data tertunda dan mungkin berlubang. Gunakan RSI, EMA dan MACD jika tersedia. Dilarang menyebut OHLC, pola candle, volume, ATR atau VWAP untuk interval tersebut. Beri tanggal dan tandai cache. Jika tidak ada data teknikal di seluruh interval, gunakan NEUTRAL dan pisahkan sinyal kepemilikan dari konfirmasi harga. Analisis A wajib di kedua mode, termasuk 1M. Interval di technical.availableIntervals tersedia. Jangan sebut seluruh data kosong bila ada interval ini. Bahas setiap interval yang tersedia secara spesifik. Hindari mengulang tabel indikator yang ditampilkan otomatis, utamakan interpretasi. Jangan menyamakan rentang kepemilikan dengan interval candle. Jika historicalOnly benar, sebut tanggal dan interpretasikan hanya sebagai riwayat, tanpa level trading terkini. Mode historical snapshot berisi satu sesi Stockbit, gunakan close, returnPct dan volumeChangePct yang sudah berskala persen. Jangan menyimpulkan tren atau menghitung RSI/MACD dari satu sesi. Jika tidak ada konfirmasi harga mutakhir, gunakan NEUTRAL dan pisahkan sinyal transaksi.
 - returnsPct adalah [tanggal penutupan acuan, return %] terhadap akhir bulan acuan. Uraikan price action, pola candle, support/resistance high-low 20 bar sebelumnya, breakout/breakdown berdasarkan close dan volume relatif, anomali dan korelasi return-volume. last3 berurutan [waktu,O,H,L,C,V]. Zona volume adalah perkiraan dari harga tipikal, VWAP hanya mencakup bar sesi yang tersedia.
 - Bandingkan RSI Wilder 14 dan MACD 12/26/9 dua bar terakhir [garis,sinyal,histogram], persilangan EMA20/50, Bollinger 20 ±2σ, ATR14, Fibonacci 38,2/50/61,8%. Divergensi hanya jika dua pivot sejenis [waktu,close,RSI,MACD] mendukung. Prioritaskan konfluensi dan bukti berlawanan, hindari menghitung indikator berkorelasi sebagai bukti independen.
@@ -1831,11 +1984,21 @@ function workbookTechnical(code){
     returnPct:percentage("1 Day Price Returns (%)"),volumeChangePct:percentage("1 Day Volume Change"),
     volumeMA20:field("Volume MA 20"),volumeMA50:field("Volume MA 50")};
 }
+// A fresher short history can still share a completed month with the longer series.
+function retainClosedPeriods(current,long){
+  for(const key of ["weekly","monthly"]){
+    const a=current?.trends?.[key],b=long?.trends?.[key];
+    if(a&&b&&a.end===b.end&&a.close===b.close&&b.bars>a.bars){
+      current.trends[key]={...b,source:long.source};
+    }
+  }
+}
 function chooseDaily(technical,archive,code){
   let day=technical["1d"];
   if(!importedBars.get(code)?.["1d"]){
     if(archive&&(!day||archive.asOfWIB>day.asOfWIB||
         (archive.asOfWIB===day.asOfWIB&&day.bars<archive.bars)))day=archive;
+    if(day!==archive)retainClosedPeriods(day,archive);
     day=day||workbookTechnical(code);
   }
   technical["1d"]=day;
@@ -1874,7 +2037,7 @@ function technicalBlock(technical){
     }
     items.push("<li>"+lines.join("<br>")+"</li>");
   }
-  return '<h3 class="section-title">A. TECHNICAL</h3><ul>'+
+  return '<h3 class="section-title">A. TECHNICAL</h3>'+trendMarkup(technical["1d"],true)+'<ul>'+
     (items.join("")||"<li>Belum ada riwayat harga yang valid untuk "+escape(technical.ticker)+". Konfirmasi teknikal belum tersedia. Gunakan Technical data untuk impor CSV atau IDX CLI.</li>")+"</ul>";
 }
 function renderStockReport(out,html,block){
@@ -1913,7 +2076,7 @@ async function showAssessment() {
   let issues={};
   const scope=view.aiRange;
   if(inDetail)out.innerHTML='<div class="assessment-copy"><h3 class="section-title">A. TECHNICAL</h3><p>Checking price history…</p></div>';
-  const dailyPromise=inDetail&&!importedBars.get(code)?.["1d"]?archiveDaily(code,scope):null;
+  const dailyPromise=inDetail?bestHistory(code,scope):null;
   const context=assessmentContext(inDetail,sub,code);
   let block="";
   const status=message=>{
@@ -1941,6 +2104,7 @@ async function showAssessment() {
     const daily=await dailyPromise;
     if(request!==assessmentRequest)return;
     chooseDaily(context.technical,daily,code);
+    if(viewsByCode.has(code))context.technical.userViews=viewsByCode.get(code);
     block=technicalBlock(context.technical);
     const active=["1d","5m","1m"].filter(k=>context.technical[k]);
     context.technical.availableIntervals=active;
