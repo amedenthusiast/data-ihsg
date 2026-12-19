@@ -1,0 +1,62 @@
+name: Refresh multi-period trends
+on:
+  schedule:
+    - cron: '38 9 * * 1-5'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/trends.yml, scripts/trends.py]
+permissions:
+  contents: read
+concurrency: technical-history
+jobs:
+  prices:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: idx-data-snapshots
+          persist-credentials: false
+          sparse-checkout: dashboard.json.gz
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          ref: technical-snapshots
+          path: archive
+          persist-credentials: false
+          sparse-checkout: trends
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+          sparse-checkout: scripts
+      - run: |
+          sed -i 's/priority+sorted(codes-set(priority),key=lambda c:(age(c),c))/priority/' source/scripts/trends.py
+          python -u source/scripts/trends.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: price-history
+          path: archive/trends/*.json
+          retention-days: 1
+  save:
+    needs: prices
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: technical-snapshots
+      - uses: actions/download-artifact@v4
+        with:
+          name: price-history
+          path: trends
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- trends/*.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Refresh multi-period history and ratings"
+          git push origin HEAD:technical-snapshots
