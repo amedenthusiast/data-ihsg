@@ -1,5 +1,5 @@
-"""Collect daily history and optional published ratings. Keep providers separate."""
-import csv, datetime as dt, html, io, json, math, re, time
+"""Collect daily history and instrument links. Keep providers separate."""
+import csv, datetime as dt, io, json, math, re, time
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.parse import quote
@@ -43,16 +43,6 @@ def history(code):
             bars[d]=[t,o,h,l,c,v]
     return [bars[d] for d in sorted(bars)]
 
-def investing(code,path):
-    page = get("https://id.investing.com/"+path,"Investing")
-    clean = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ",page,flags=re.S|re.I)
-    clean = " ".join(html.unescape(re.sub("<[^>]*>", " ",clean)).split())
-    symbol = "JKSE" if code=="IHSG" else code
-    rating = r"\s+(Sangat Beli|Sangat Jual|Beli|Jual|Netral)"
-    match = re.search(r"Ringkasan teknikal\s+"+symbol+r"\b.{0,450}?Harian"+rating+r"\s+Mingguan"+rating+r"\s+Bulanan"+rating,clean,re.I)
-    if match:
-        return dict(checked=dt.datetime.now(zone).isoformat(timespec="minutes"),ratings=list(match.groups()))
-
 def collect():
     import gzip
     stocks=json.loads(gzip.decompress(Path("dashboard.json.gz").read_bytes()))["screen"]
@@ -67,41 +57,40 @@ def collect():
     except Exception as e:
         print("Directory unavailable",type(e).__name__)
     start=time.monotonic()
-    count=seen=ratings=0
+    count=seen=0
     priority=["IHSG","MDKA","BBRI","BBCA","IMPC","SSIA"]
     def age(c):
         p=root/(c+".json")
         return json.loads(p.read_text()).get("checked","") if p.exists() else ""
     for code in priority+sorted(codes-set(priority),key=lambda c:(age(c),c)):
-        if time.monotonic()-start>3000 or {"Yahoo","Investing"}<=blocked:
+        if time.monotonic()-start>3000 or "Yahoo" in blocked:
             break
         file=root/(code+".json")
         doc=json.loads(file.read_text()) if file.exists() else {"ticker":code}
         old=doc.get("daily",[])
         if "Yahoo" not in blocked:
             try:
+                if doc.get("checked")==str(today) and old:
+                    count+=1
+                    if code in paths:
+                        doc["path"]=paths[code]
+                    file.write_text(json.dumps(doc,separators=(",",":")))
+                    continue
                 bars=history(code)
                 if len(bars)>=2 and (not old or bars[-1][0]>=old[-1][0] and len(bars)>=.85*len(old)):
                     doc.update(daily=bars,checked=str(today))
                     count+=1
             except Exception as e:
                 if seen<6: print(code,"Yahoo",str(e)[:80])
-        if code in paths and "Investing" not in blocked:
-            try:
-                item=investing(code,paths[code])
-                if item:
-                    doc.update(investing=item,path=paths[code])
-                    ratings+=1
-            except Exception as e:
-                if seen<6: print(code,"Investing",str(e)[:80])
-        if doc.get("daily") or doc.get("investing"):
+        if code in paths:
+            doc["path"]=paths[code]
+        if doc.get("daily"):
             file.write_text(json.dumps(doc,separators=(",",":")))
         seen+=1
         if seen in (1,6) or seen%100==0:
-            print(f"{seen} checked, {count} prices, {ratings} ratings",flush=True)
+            print(f"{seen} checked, {count} prices",flush=True)
         time.sleep(1.25)
-    print(f"{seen} checked, {count} prices, {ratings} ratings")
-    if not ratings: print("::warning::No new Investing.com ratings")
+    print(f"{seen} checked, {count} prices")
     if not count: raise SystemExit("No new Yahoo prices")
 
 if __name__=="__main__":
