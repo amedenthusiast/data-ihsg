@@ -51,3 +51,23 @@ Regimes: 1,061 markdown, 413 unclear, 392 bull extension, 382 sideways proxy, 16
 
 ## Data coverage quality gate
 The first run technically succeeded but recovered just 99 KSEI months rather than 142 in prior Stage 1/2. Its backtest/bootstraps are **not comparable and must not be used**: 2023–2025 archive retrieval lost many months, eliminating valid opportunities by construction. Price correlation and regime results are independent of those gaps. A new attempt with exact previously verified release dates and fallback host has started: https://github.com/amedenthusiast/data-ihsg/actions/runs/50629498551. Coverage guard requires >=138 months and contiguous 2023–2025 prior to simulation. No claim of CAGR improvement until a complete dataset and results are verified.
+
+## Validated rerun completed (20 December 2026)
+[Successful workflow](https://github.com/amedenthusiast/data-ihsg/actions/runs/50629498551). 142/143 calendar months of KSEI ownership data; only Jun 2017 absent. 905/1040 ticker candidates with adequate prices. 2,413 trading sessions from 2016-12-19 to 2026-12-18, 3,679 candidate observations. All 288 development profiles failed combined criteria. This supersedes the incomplete archive run; price and market regime classification unchanged. 100 paired bootstrap paths per selected profile, resampled from 2023–2026 holdout with 21-session blocks. Zero paths achieved CAGR >=10%, WR >30%, and RR >=2 among the 12 tested profiles. Where no trades occur, 0% CAGR is idle cash and WR/RR undefined, not evidence of profitability.
+
+|Profile|10y CAGR %|WR %|Realized RR|10y closed trades|Max DD %|Holdout CAGR %|Bootstrap CAGR p5/median/p95 %|100 paths passing all targets|
+|---|---:|---:|---:|---:|---:|---:|---|---:|
+|both / reversal / loose3 / half_st / none / base|-2.63|21.65|2.37|97|-33.78|-1.86|-7.36 / -2.08 / 2.85|0|
+|both / reversal / loose3 / half_st / none / strict|-0.67|19.23|2.89|26|-16.8|-0.58|-2.35 / -0.74 / 1.41|0|
+|both / reversal / loose3 / half_st / c30 / base|-1.03|25.64|1.87|39|-13.92|-0.63|-2.88 / -0.64 / 1.6|0|
+|both / reversal / loose3 / half_st / c30 / strict|0.13|30|2.84|10|-7.04|0|0 / 0 / 0|0|
+|both / reversal / loose3 / half_st / c50 / base|-0.52|18.18|1.76|11|-6.99|-0.44|-1.04 / -0.44 / 0|0|
+|both / reversal / loose3 / half_st / c50 / strict|-0.2|0|NA|2|-2.74|0|0 / 0 / 0|0|
+|both / reversal / none / fixed / c30 / strict|-0.99|25|2.27|52|-13.2|-1.4|-2.88 / -1.37 / 0.03|0|
+|both / reversal / none / half_st / c30 / strict|-0.53|20|2.97|25|-13.84|-0.19|-0.56 / -0.19 / 0|0|
+|up / reversal / none / fixed / c30 / strict|-0.82|25|2.18|36|-12.58|-0.71|-1.93 / -0.56 / 0.32|0|
+|both / reversal / none / fixed / c50 / strict|0.43|44.44|2.4|9|-4.68|-0.25|-0.87 / -0.14 / 0.25|0|
+|range / reversal / none / fixed / c50 / strict|0.44|66.67|2.78|3|-2.68|0|0 / 0 / 0|0|
+|range / reversal / none / half_st / c50 / strict|0.39|100|NA|1|-1.19|0|0 / 0 / 0|0|
+
+No strategy promoted to live. The strict filter substantially reduces both exposure and trade frequency. Previous holdout already observed during earlier studies, so this remains exploratory, not independent prospective validation.
