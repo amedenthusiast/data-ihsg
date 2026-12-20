@@ -216,6 +216,13 @@ def main():
             except Exception:
                 errors += 1
     if cleared:
+        # Suppress unsent alerts for closed/invalidated positions. Delivered
+        # messages remain an audit trail; the tracker cache is purged below.
+        queue=book.worksheet("RS15 Email")
+        for i,r in enumerate(queue.get("A2:E"),2):
+            if len(r)>=5 and r[4]=="QUEUED" and any(
+                f" {t} di harga" in r[2] for t in cleared):
+                queue.update_cell(i,5,"CANCELLED")
         keep = {k:v for k,v in ledger.items() if k.split("-")[-1] not in cleared}
         data = [[k,*v] for k,v in keep.items()]+[["","",""]]*(len(ledger)-len(keep))
         if data:

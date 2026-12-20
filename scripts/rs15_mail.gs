@@ -5,7 +5,8 @@
  */
 const SPREADSHEET_ID = 'REPLACE_WITH_TRACKER_ID';
 function installMailTrigger() {
-  const book = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const book = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(SPREADSHEET_ID);
+  PropertiesService.getScriptProperties().setProperty('RS15_SHEET_ID', book.getId());
   const queue = book.getSheetByName('RS15 Email');
   if (!queue || queue.getRange('A1').getValue() !== 'ID') throw Error('Missing queue');
   const recipient = Session.getEffectiveUser().getEmail();
@@ -22,7 +23,7 @@ function deliverRS15() {
   try {
     const recipient = PropertiesService.getScriptProperties().getProperty('RS15_RECIPIENT');
     if (!recipient) throw Error('Run installMailTrigger first');
-    const sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName('RS15 Email');
+    const sheet = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('RS15_SHEET_ID')).getSheetByName('RS15 Email');
     const rows = sheet.getDataRange().getValues();
     const sentIds = new Set(rows.filter(r => ['SENT','SENDING','ERROR'].includes(r[4])).map(r => r[0]));
     for (let i=1; i<rows.length; i++) {
@@ -38,6 +39,11 @@ function deliverRS15() {
         sheet.getRange(i+1,5,1,3).setValues([['DUPLICATE','','Already processed']]);
         continue;
       }
+      if (subject.includes('Sinyal ') && Date.now()-new Date(created).getTime()>30*60*1000) {
+        sheet.getRange(i+1,5,1,3).setValues([['EXPIRED','','Alert older than 30 minutes']]);
+        continue;
+      }
+      if (sheet.getRange(i+1,5).getValue()!=='QUEUED') continue;
       if (MailApp.getRemainingDailyQuota()<1) return;
       // Persist before submission. Uncertain delivery is not retried.
       sheet.getRange(i+1,5).setValue('SENDING');
