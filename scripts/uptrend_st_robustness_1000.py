@@ -294,7 +294,7 @@ def sim(a,dates,pick):
 def report_boot(a,baseline,dates,block,seed):
     picks=picksets(len(a),block,seed)
     c,w,r=sim(a,dates,picks); bc,bw,br=sim(baseline,dates,picks)
-    return dict(block=block,n=len(picks),cagr=summary(c),wr=summary(w),rr=summary(r),
+    return dict(block=block,n=len(picks),first100_cagr=summary(c[:100]),cagr=summary(c),wr=summary(w),rr=summary(r),
         mean_cagr=round(float(c.mean()),2),positive=int(np.sum(c>0)),
         joint_pass=int(np.sum((c>=10)&(w>30)&(r>=2))),
         beat_cagr=int(np.sum(c>bc)),delta95=delta95(c-bc),valid_rr=int(np.isfinite(r).sum()))
@@ -304,7 +304,7 @@ for p in profiles:
     res[p[0]]=(p,tr,te,full,a)
 for name,(p,tr,te,full,a) in res.items():
     print("RESULT",json.dumps(dict(name=name,profile=p,train=tr,test=te,full=full,
-        bootstrap=[report_boot(a,res[BASE[0]][4],test,b,20122026+b) for b in (21,63,126)])),flush=True)
+        bootstrap=[report_boot(a,res[BASE[0]][4],test,b,20122026 if b==21 else 20122026+b) for b in (21,63,126)])),flush=True)
 # Expanding walk-forward from 2020: choose at most once per year from
 # prior-only history. Default to BASE unless a candidate satisfies all
 # conservative hurdles, including >0.25pp training CAGR improvement.
@@ -331,8 +331,8 @@ wfdates=days[days>=days[days.year<2020][-1]]
 wr,wa=portfolio(BASE,wfdates,schedule=schedule)
 br,ba=portfolio(BASE,wfdates)
 print("WALKFORWARD",json.dumps(dict(adaptive=wr,frozen=br,
-  bootstrap_adaptive=[report_boot(wa,ba,wfdates,b,20122026+b) for b in (21,63,126)],
-  bootstrap_frozen=[report_boot(ba,ba,wfdates,b,20122026+b) for b in (21,63,126)])),flush=True)
+  bootstrap_adaptive=[report_boot(wa,ba,wfdates,b,20122026 if b==21 else 20122026+b) for b in (21,63,126)],
+  bootstrap_frozen=[report_boot(ba,ba,wfdates,b,20122026 if b==21 else 20122026+b) for b in (21,63,126)])),flush=True)
 for year in range(2020,2027):
     ix=np.array([d.year==year for d in wfdates[1:]])
     p0=np.flatnonzero(ix)[0]; p1=np.flatnonzero(ix)[-1]+1
