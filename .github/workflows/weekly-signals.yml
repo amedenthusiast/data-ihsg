@@ -1,9 +1,9 @@
-name: Weekly Contraction RS15 alerts
+name: SFS-275 v1.1 signals
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/weekly-signals.yml, scripts/weekly_signals.py]
+    paths: [.github/workflows/weekly-signals.yml, scripts/weekly_signals.py, scripts/sfs275.py, scripts/rs15_flow.py]
   workflow_run:
     workflows: ["Refresh multi-period trends"]
     types: [completed]
@@ -29,12 +29,17 @@ jobs:
           path: archive
           sparse-checkout: trends
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: idx-data-snapshots
+          path: data
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m pip install numpy==2.2.6 pandas==2.2.3
       - name: Scan completed Jakarta bars
-        run: python scripts/weekly_signals.py archive/trends signals.json
+        run: python scripts/sfs275.py archive/trends signals.json
       - name: Publish only the market scan on a separate branch
         run: |
           set -eu
@@ -49,5 +54,5 @@ jobs:
             if [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree" ]; then exit 0; fi
             parent=(-p FETCH_HEAD)
           fi
-          commit=$(git commit-tree "$tree" "${parent[@]}" -m "Update weekly contraction signals")
+          commit=$(git commit-tree "$tree" "${parent[@]}" -m "Update SFS-275 v1.1 signals")
           git push origin "$commit:refs/heads/weekly-signals"

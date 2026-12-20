@@ -1,16 +1,16 @@
-name: Trading Bot RS15
+name: Trading Bot SFS-275 v1.1
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/rs15_alert.py', 'scripts/test_alert.py', 'scripts/rs15_flow.py', 'scripts/rs15_joint.py', 'scripts/weekly_signals.py', '.github/workflows/rs15-alerts.yml']
+    paths: ['scripts/sfs275.py', 'scripts/rs15_public.py', 'scripts/rs15_alert.py', 'scripts/test_alert.py', 'scripts/rs15_flow.py', 'scripts/rs15_joint.py', 'scripts/weekly_signals.py', '.github/workflows/rs15-alerts.yml']
   schedule:
     - cron: '*/5 2,4,6,8 * * 1-5'
     - cron: '5-55/5 3,5,7,9 * * 1-5'
     - cron: '0 3,5,7,9 * * 1-5'
     - cron: '45 0,13 * * 1-5'
   workflow_run:
-    workflows: ['Weekly Contraction RS15 alerts']
+    workflows: ['SFS-275 v1.1 signals']
     types: [completed]
     branches: [main]
 permissions:
@@ -79,11 +79,15 @@ jobs:
         run: npm install -g ihsg-cli@0.8.6 && idx --version
       - name: Public entry screening
         if: steps.config.outputs.public == 'yes'
-        run: python scripts/rs15_public.py
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then
+            python scripts/sfs275.py archive/trends feed/signals.json
+          fi
+          python scripts/rs15_public.py
       - name: Monitor private tracker
         if: steps.config.outputs.live == 'true' && github.event_name != 'push'
         env:
           BOT_SA_JSON: ${{ secrets.BOT_SA_JSON }}
           BOT_SHEET_ID: ${{ secrets.BOT_SHEET_ID }}
-          SCREEN: ${{ (github.event.schedule == '0 3,5,7,9 * * 1-5' || github.event.schedule == '45 0,13 * * 1-5' || github.event_name != 'schedule') && 'yes' || 'no' }}
+          SCREEN: ${{ (github.event.schedule == '*/5 2,4,6,8 * * 1-5' || github.event.schedule == '0 3,5,7,9 * * 1-5' || github.event.schedule == '45 0,13 * * 1-5' || github.event_name != 'schedule') && 'yes' || 'no' }}
         run: python scripts/rs15_alert.py

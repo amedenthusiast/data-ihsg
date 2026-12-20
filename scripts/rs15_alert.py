@@ -10,9 +10,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import requests
 import gspread
-from weekly_signals import step, read_bars, risk_exit
-from rs15_flow import load_flow, flow
-from rs15_joint import joint_summary
+from weekly_signals import read_bars
+from sfs275 import STRATEGY, activation, exit_state, valid_open, risk
 
 TZ = ZoneInfo("Asia/Jakarta")
 now = datetime.now(TZ)
@@ -96,19 +95,6 @@ def daily(t):
     return read_bars(json.loads((root/(t+".json")).read_text()))
 
 
-def trail(q, start, buy, stop, old):
-    # Only prior closes can raise today's stop. Never move it down.
-    import pandas as pd
-    q = q[q.index.date<today]
-    prev = q.c.shift()
-    tr = pd.concat([q.h-q.l,(q.h-prev).abs(),(q.l-prev).abs()],axis=1).max(axis=1)
-    level = q.l.rolling(20).min()-.20*tr.rolling(14).mean()
-    armed = q.c[q.index.date>=start].cummax() >= 3*buy*1.0035/.9955-2*stop
-    for p in level.reindex(armed.index)[armed].dropna():
-        old = max(old,int(p//step(p))*step(p))
-    return old
-
-
 def as_date(v):
     if isinstance(v,(int,float)):
         return date(1899,12,30)+timedelta(days=int(v))
@@ -127,7 +113,7 @@ def scan_position(ws, i, row, ledger):
     if start>today:
         return
     if not sl:
-        possible = [v[1] for k,v in ledger.items() if k.endswith("-"+t) and v[0] in ("SENT","QUEUED")
+        possible = [v[1] for k,v in ledger.items() if k.startswith("SFS275v11-") and k.endswith("-"+t) and v[0] in ("SENT","QUEUED")
                     and 0<(start-date.fromisoformat(k.split("-")[1])).days<=4 and v[1]]
         if len(possible)!=1:
             raise ValueError("Specify initial stop in E")
@@ -140,7 +126,7 @@ def scan_position(ws, i, row, ledger):
         ws.update_cell(i,10,quotes(t)[-1][3])
         return
     bars = quotes(t)
-    level = trail(daily(t),start,buy,sl,old or 0)
+    level,flip = exit_state(daily(t),start,buy,sl,old or 0,today)
     if level and level!=old:
         ws.update_cell(i,8,level)
     ws.update_cell(i,10,bars[-1][3])
@@ -155,30 +141,36 @@ def scan_position(ws, i, row, ledger):
     reason = "Trailing Stop" if level>sl else "Stop Loss"
     if start==today and not tm and bars[-1][3]<=max(sl,level):
         found = bars[-1][0],bars[-1][3]
-    # A confirmed risk-off exit uses the next available open, unless the
-    # structural stop already triggered at that open.
-    q = daily(t)
-    idx = daily("IHSG")
-    q, idx = q[q.index.date<today], idx[idx.index.date<today]
-    if start<today and len(q)>1 and q.index[-1].date()>=start and risk_exit(q,idx.c):
-        if not found or found[0]>bars[0][0]:
-            found = bars[0][0],bars[0][1]
-            reason = "Risk-Off 2-Day"
+    detail = f"Level {max(sl,level):g} tersentuh."
+    if start<today and (flip or (today-start).days>=365) and (not found or found[0]>bars[0][0]):
+        found = bars[0][0],bars[0][1]
+        reason = "Trailing Stop" if flip else "Stop Loss"
+        detail = "Supertrend bearish pada penutupan." if flip else "Batas waktu 365 hari (time stop)."
     check = since.isoformat() if start==today and not tm else now.isoformat()
     ws.update([[ident,"PENDING" if found else "OPEN",check]],f"N{i}:P{i}")
     if found:
         ts,price = found
-        detail = "Dua penutupan di bawah EMA20 saat IHSG risk-off." if reason=="Risk-Off 2-Day" else f"Level {max(sl,level)} tersentuh."
-        send(subject(t,price,reason),f"{t} | {ts:%Y-%m-%d %H:%M} WIB | {reason}. {detail} "
+        send(subject(t,price,reason),f"{STRATEGY} | {t} | {ts:%Y-%m-%d %H:%M} WIB | {reason}. {detail} "
              f"Harga indikatif {price:g}, terakhir {bars[-1][3]:g}. Periksa posisi dan likuiditas.")
         ws.update_cell(i,15,"QUEUED")
 
 
-def entry_ok(s, market, bars, prev):
-    op = bars[0][1]
-    fill = min(op,s["limit"])
-    return (market[0][1]>.99*prev and op>=.96*s["close"] and
-            .012<=(fill-s["stop"])/fill<=.16 and min(b[2] for b in bars)>s["stop"])
+def entry_ok(s, bars):
+    # Reject incomplete intraday histories and already breached stops.
+    if not bars or bars[0][0].hour!=9 or bars[0][0].minute>5:
+        raise ValueError("Opening bars unavailable")
+    return valid_open(s,bars[0][1]) and min(b[2] for b in bars)>s["stop"]
+
+
+def message(s, key, day, op):
+    f=s["flow"]
+    return (f"{key} | {STRATEGY} | Deep pullback | data {day}\n"
+            f"Open {op:g} | close sinyal {s['close']:g} | Fib {s['fib']:.1%} | RSI {s['divergence']}\n"
+            f"SL struktural {s['stop']:g} | +1R {activation(op,s['stop']):.2f} | Supertrend ATR(10) × 2,75\n"
+            f"Proyeksi {s['target']:.2f} untuk validasi 2R, tanpa TP tetap. Maksimum 365 hari.\n"
+            f"KSEI net 3M s.d. {f['period']} | ritel lokal −{f['retail']:.3f} pp | {f['institution']} +{f['increase']:.3f} pp\n"
+            f"Risiko per lembar termasuk biaya {risk(op,s['stop']):.2f}. Batas risiko 1% ekuitas, "
+            "alokasi 25% per saham, maksimum 6 posisi. Harga pembukaan indikatif, periksa ulang harga dan ukuran lot.")
 
 
 def main():
@@ -229,23 +221,19 @@ def main():
         if data:
             log.update(data,"A2:C"+str(len(data)+1))
         ledger = keep
-    if os.environ.get("SCREEN")=="yes" and (not intra or now.hour>=10):
+    if os.environ.get("SCREEN")=="yes" and intra and (now.hour,now.minute)>=(9,10):
         feed = json.loads(Path("feed/signals.json").read_text())
         day = date.fromisoformat(feed["session"])
-        # The after-close feed may arrive before 17:00. A fresh completed
-        # feed for today is for tomorrow; never validate it against today's open.
-        prior = today-timedelta(days=3 if today.weekday()==0 else 1)
-        expected = today if now.hour>=17 or (now.hour>=16 and day==today) else prior
-        if feed["strategy"]!="WC-RS15-2D-v1" or feed["coverage"]["eligible"]<100:
+        if feed["strategy"]!=STRATEGY or min(feed["coverage"]["eligible"],feed["coverage"]["flow_covered"])<100:
             raise ValueError("feed integrity")
-        if day!=expected:
-            print("Entry skipped: no expected completed session (holiday or archive delay)")
+        # Check archive for intervening sessions, including after public holidays.
+        index=daily("IHSG")
+        prior=index[index.index.date<today]
+        if prior.empty or day!=prior.index[-1].date() or not 1<=(today-day).days<=4:
             if errors:
                 raise RuntimeError
             return
-        validate_entry = intra and day<today
-        hist = load_flow()
-        prefix = "WC15-"+day.strftime("%Y%m%d")+"-"
+        prefix = "SFS275v11-"+day.strftime("%Y%m%d")+"-"
         current = {k:v for k,v in ledger.items() if k.startswith(prefix)}
         def save():
             values = [[k,*v] for k,v in current.items()]
@@ -256,7 +244,7 @@ def main():
         for s in feed["signals"] if feed["market_open_for_signals"] else []:
             t = s["ticker"]
             key = prefix+t
-            if not code.fullmatch(t) or s["rs_pp"]<15 or not 0<s["stop"]<s["limit"]<s["activate_2R"]:
+            if not code.fullmatch(t) or not s["flow"]["passed"] or not 0<s["stop"]<s["close"]<s["target"]:
                 continue
             if t in blocked or current.get(key,[""])[0]=="INVALIDATED":
                 if key in current and t not in cleared:
@@ -264,26 +252,18 @@ def main():
                     save()
                 continue
             try:
-                if validate_entry:
-                    prev = daily("IHSG").c.loc[day.isoformat()]
-                    if not entry_ok(s,quotes("IHSG"),quotes(t),prev):
-                        current[key] = ("INVALIDATED","")
-                        save()
-                        continue
-                if key in current:
+                if key in current or len(blocked)>=6:
                     continue
-                f = flow(hist,t,day)
-                msg = (f"{key} | Weekly Contraction + Wide Trailing Stop + Risk-Off 2-Day + RS15 | data {day}\n"
-                       f"Close {s['close']} | limit {s['limit']} | jarak {s['gap_ticks']} tick "
-                       f"{'(≤5 tick)' if s['gap_ticks']<=5 else ''}\n"
-                       f"SL {s['stop']} | aktivasi trailing pada close ≥ {s['activate_2R']} (2R)\n"
-                       f"RS63 {s['rs_pp']} pp | RSI {s['rsi']}\nKSEI {f[1] if f else 'N/A'}\n"
-                       f"Konfirmasi gabungan (informasi): {joint_summary(hist,t,day)}\n"
-                       "Hanya sesi berikutnya setelah tanggal data. Cek harga sebelum entry. "
-                       "Batal jika open IHSG ≤−1%, saham <−4%, stop tersentuh atau risiko di luar 1,2–16%.")
+                bars=quotes(t)
+                if not entry_ok(s,bars):
+                    current[key]=("INVALIDATED","")
+                    save()
+                    continue
+                op=bars[0][1]
+                msg=message(s,key,day,op)
                 current[key] = ("PENDING",s["stop"])
                 save()
-                send(subject(t,s["limit"]),msg)
+                send(subject(t,op),msg)
                 current[key] = ("QUEUED",s["stop"])
                 save()
             except Exception:
