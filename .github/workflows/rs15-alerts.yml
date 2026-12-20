@@ -26,7 +26,7 @@ jobs:
     steps:
       - id: config
         env:
-          READY: ${{ secrets.BOT_SA_JSON != '' && secrets.BOT_SHEET_ID != '' && secrets.BOT_GMAIL != '' && secrets.BOT_APP_PASSWORD != '' }}
+          READY: ${{ secrets.BOT_SA_JSON != '' && secrets.BOT_SHEET_ID != '' }}
           SLOT: ${{ github.event.schedule }}
           EVENT: ${{ github.event_name }}
         run: |
@@ -85,7 +85,5 @@ jobs:
         env:
           BOT_SA_JSON: ${{ secrets.BOT_SA_JSON }}
           BOT_SHEET_ID: ${{ secrets.BOT_SHEET_ID }}
-          BOT_GMAIL: ${{ secrets.BOT_GMAIL }}
-          BOT_APP_PASSWORD: ${{ secrets.BOT_APP_PASSWORD }}
           SCREEN: ${{ (github.event.schedule == '0 3,5,7,9 * * 1-5' || github.event.schedule == '45 0,13 * * 1-5' || github.event_name != 'schedule') && 'yes' || 'no' }}
         run: python scripts/rs15_alert.py

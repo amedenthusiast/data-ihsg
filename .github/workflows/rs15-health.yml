@@ -22,10 +22,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -q numpy==2.2.6 pandas==2.2.3 gspread==6.2.1
-      - name: Check private connection and send one test email
+      - name: Check private connection and queue one test email
         env:
           BOT_SA_JSON: ${{ secrets.BOT_SA_JSON }}
           BOT_SHEET_ID: ${{ secrets.BOT_SHEET_ID }}
-          BOT_GMAIL: ${{ secrets.BOT_GMAIL }}
-          BOT_APP_PASSWORD: ${{ secrets.BOT_APP_PASSWORD }}
         run: python scripts/rs15_health.py

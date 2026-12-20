@@ -20,11 +20,11 @@ def main():
         return 1
     print("Google Sheets read/write OK")
     try:
-        send("[Trading Bot] Uji koneksi berhasil", "Email uji dari GitHub Actions. Bukan sinyal transaksi. Akses baca/tulis Google Sheets berhasil.")
+        send("[Trading Bot] Uji koneksi berhasil", "Email uji dari GitHub Actions, melalui Apps Script. Bukan sinyal transaksi. Akses baca/tulis Google Sheets berhasil. Run "+os.environ.get("GITHUB_RUN_ID","manual")+"")
     except Exception as exc:
-        print("SMTP delivery FAILED:",type(exc).__name__)
+        print("Email queue FAILED:",type(exc).__name__)
         return 1
-    print("SMTP accepted test email")
+    print("Email queued; delivery must be verified in RS15 Email")
     return 0
 
 if __name__=="__main__":
