@@ -191,7 +191,7 @@ for path in sorted(ROOT.glob("*.json")):
                 }
                 vset.update(k for k,ok in checks.items() if ok)
             f["volume"]=vset
-            plans[d].append((t,structure,rev,div,stop,tp1,tp2,row.c,f))
+            plans[d].append((t,structure,rev,div,stop,tp1,tp2,row.c,f.copy()))
     bars[t]={r.Index:(r.o,r.h,r.l,r.c,r.v,r.supertrend,r.bull) for r in q.itertuples()}
 print("MATCHED",matched,"sessions",len(days),str(days[0]),str(days[-1]),"candidate observations",sum(map(len,plans.values())),flush=True)
 
