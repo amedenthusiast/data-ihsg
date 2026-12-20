@@ -10,3 +10,44 @@ IHSG pivots confirmed after 10 sessions on both sides. A lower confirmed low >1%
 
 ## Stock setup and evaluation
 Confirmed stock pivots (five sessions to confirm), uptrend fib retracement 38.2–78.6%, range entry bottom 23.6% of pivot-defined range; four ticks below structural low, net entry reward/risk >=2. Both stand-alone and combined setups. Reversal or divergence. KSEI matched three-month control, 2/3 accumulation, strict 3/3. Fixed exit or partial + Supertrend. 288 combinations. 6 predefined paired ablations (same stock setup/flow/exit), plus up to six selected strict-market and correlated profiles ranked by 2016–2022 research performance. 2023–2026 evaluation and 100 paired 21-session block bootstrap paths. Prior holdout has been viewed, so this is not fresh out-of-sample validation. Same risk, trading costs, coverage limitations as STRUCTURE-FLOW-RESEARCH.md. No live deployment.
+
+## Completed price-only results (18 Dec 2026)
+230 liquid tickers had valid correlation both windows; 133 >=0.50 and 35 >=0.70 in both. Ranked by min(63,126).
+
+|Ticker|63 sessions|126 sessions|Median turnover IDR|
+|---|---:|---:|---:|
+|BMRI|0.8758|0.8342|443160543500|
+|BBRI|0.8849|0.8323|532901689000|
+|HRUM|0.8745|0.8132|3188072250|
+|ASSA|0.8659|0.8104|2842576200|
+|BBTN|0.8667|0.8039|10306159500|
+|BUMI|0.8442|0.8031|255353984200|
+|BBNI|0.8538|0.7975|106522188500|
+|EMTK|0.8162|0.7972|13666612100|
+|NISP|0.8419|0.7785|2575373000|
+|BBCA|0.8195|0.7755|850135652500|
+|ANTM|0.8358|0.7657|113244438000|
+|TLKM|0.8547|0.7637|285094542000|
+|AMMN|0.8045|0.7602|140453102500|
+|CBDK|0.7837|0.7449|1856262000|
+|BSDE|0.8303|0.7431|4837345500|
+|DEWA|0.7547|0.7404|178638864600|
+|NICL|0.7403|0.7555|3591702400|
+|BJTM|0.7961|0.7373|1799095300|
+|BBYB|0.8026|0.7372|3929531050|
+|ADMR|0.7964|0.7315|32692353000|
+|NCKL|0.7564|0.7284|18491501000|
+|HUMI|0.7841|0.7264|1080858550|
+|PANI|0.722|0.7379|13064836500|
+|BKSL|0.7293|0.7117|1973134000|
+|ASII|0.7696|0.7077|180374026250|
+|TINS|0.7735|0.7061|95882052000|
+|INDY|0.8146|0.7055|25907915000|
+|GJTL|0.867|0.7049|1837592750|
+|INET|0.7661|0.7044|17071090400|
+|SMSM|0.8333|0.7037|2201750500|
+
+Regimes: 1,061 markdown, 413 unclear, 392 bull extension, 382 sideways proxy, 165 bull pullback (2,413 sessions total). 547/2,413 (22.67%) pass the structural gate before prior market shock filters. 18 Dec: markdown; latest confirmed low 4824.36 vs 4907.37, latest high 5493.83 vs 6712.50. Dashboard snapshot close approximately 5191.50. No strict entry on the latest session.
+
+## Data coverage quality gate
+The first run technically succeeded but recovered just 99 KSEI months rather than 142 in prior Stage 1/2. Its backtest/bootstraps are **not comparable and must not be used**: 2023–2025 archive retrieval lost many months, eliminating valid opportunities by construction. Price correlation and regime results are independent of those gaps. A new attempt with exact previously verified release dates and fallback host has started: https://github.com/amedenthusiast/data-ihsg/actions/runs/50629498551. Coverage guard requires >=138 months and contiguous 2023–2025 prior to simulation. No claim of CAGR improvement until a complete dataset and results are verified.
