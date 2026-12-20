@@ -1,7 +1,7 @@
 """Research only: causal structural entries, granular KSEI flow, 1% risk.
 Do not deploy automatically. Prices must match point-in-time ownership.
 """
-import json, gzip, math, re
+import json, gzip, math, re, os
 from pathlib import Path
 from itertools import product
 import numpy as np
@@ -10,10 +10,14 @@ from weekly_signals import read_bars, step
 from rs15_flow import load_flow
 from rs15_archive import extend
 
-ROOT=Path("archive/trends")
+LONG=os.getenv("RESEARCH_LONG")=="1"
+ROOT=Path("research_archive" if LONG else "archive/trends")
 idx=read_bars(json.loads((ROOT/"IHSG.json").read_text()))
-hist=load_flow()
-extend(hist,idx.index)
+if LONG:
+    with gzip.open("research_flow.json.gz","rt") as f: hist=json.load(f)
+else:
+    hist=load_flow()
+    extend(hist,idx.index)
 with gzip.open("data/details.json.gz","rt") as f:
     details=json.load(f)
 print("DATA_KEYS",[(k,type(v).__name__,len(v) if hasattr(v,"__len__") else None) for k,v in details.items()],flush=True)
@@ -79,7 +83,7 @@ def indicators(q):
     q["prsi"]=rsi.shift(5); q["psto"]=stoch.shift(5)
     return q
 
-days=idx.index[idx.index>=idx.index[253]]
+days=idx.index[idx.index>=max(idx.index[253],pd.Timestamp("2016-12-19") if LONG else idx.index[253])]
 gate=((idx.c.pct_change()>-.01)&(idx.c.pct_change(5)>-.05)&(idx.c.pct_change(21)>-.10)).to_dict()
 # 2 structures x 2 confirmations x 4 flow profiles x 2 exit designs = 40.
 profiles=list(product(("up","range"),("reversal","divergence"),("none","loose3","loose6","strict3","retrace3"),("fixed","half_st")))
@@ -212,7 +216,8 @@ def portfolio(p,dates):
     return result,np.array(daily,float)
 
 # Separate development and temporal holdout; selection only on development.
-train=days[days.year<=2024]; test=days[days.year>=2025]
+split=2022 if LONG else 2024
+train=days[days.year<=split]; test=days[days.year>split]
 def qualify(r): return r["n"]>=20 and r["cagr"]>=10 and r["wr"]>30 and r["rr"] is not None and r["rr"]>=2 and r["hold"]<=90
 def score(r): return (qualify(r),r["n"]>=20,r["cagr"])
 training=[]
