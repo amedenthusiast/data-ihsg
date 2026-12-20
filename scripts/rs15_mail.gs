@@ -1,11 +1,9 @@
-/**
- * Install once on the owner's Google account. This script only transmits email
- * already queued by GitHub Actions; it never evaluates market data.
- * In a standalone project replace the documented sheet ID below.
+/** @OnlyCurrentDoc
+ * Processes only the private RS15 Email queue in the bound tracker.
  */
-const SPREADSHEET_ID = 'REPLACE_WITH_TRACKER_ID';
 function installMailTrigger() {
-  const book = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(SPREADSHEET_ID);
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  if (!book) throw Error('Open from the tracker');
   PropertiesService.getScriptProperties().setProperty('RS15_SHEET_ID', book.getId());
   const queue = book.getSheetByName('RS15 Email');
   if (!queue || queue.getRange('A1').getValue() !== 'ID') throw Error('Missing queue');
@@ -21,9 +19,11 @@ function deliverRS15() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return;
   try {
-    const recipient = PropertiesService.getScriptProperties().getProperty('RS15_RECIPIENT');
-    if (!recipient) throw Error('Run installMailTrigger first');
-    const sheet = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('RS15_SHEET_ID')).getSheetByName('RS15 Email');
+    const props = PropertiesService.getScriptProperties();
+    const recipient = props.getProperty('RS15_RECIPIENT');
+    const book = SpreadsheetApp.getActiveSpreadsheet();
+    if (!recipient || !book || book.getId() !== props.getProperty('RS15_SHEET_ID')) throw Error('Run installMailTrigger first');
+    const sheet = book.getSheetByName('RS15 Email');
     const rows = sheet.getDataRange().getValues();
     const sentIds = new Set(rows.filter(r => ['SENT','SENDING','ERROR'].includes(r[4])).map(r => r[0]));
     for (let i=1; i<rows.length; i++) {
