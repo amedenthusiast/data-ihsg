@@ -75,3 +75,82 @@ Select top six profiles on chronological development only; holdout not used to r
 |range / divergence / retrace3 / half_st|-0.33|0|NA|-3.4|2|31.5|
 
 Stage 2 is exploratory after reviewing Stage 1 and therefore does not have an untouched holdout. It explores confirmed support retests and resistance-to-support breakout retests with flow ranking vs filtering, 2R, 3R and half + Supertrend exits. [Stage 2 run](https://github.com/amedenthusiast/data-ihsg/actions/runs/50623836877).
+
+## Stage 2 actual results (exploratory)
+[Successful run](https://github.com/amedenthusiast/data-ihsg/actions/runs/50623836877). Same coverage 905/1040 symbols, 2,413 sessions, 14,547 candidate observations (~9.3x Stage 1); 60 combinations. All 60 development CAGRs negative; none passed target. Six selected profiles each had 0/100 jointly passing holdout resamples.
+
+|Profile|Full CAGR %|Full WR %|Full realized R:R|Full max DD %|Closed trades|Mean/median days|Holdout CAGR %|Holdout WR %|Holdout R:R|100 simulations meeting all targets|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|breakout / divergence / strict3 / fixed3|-2.07|13.73|2.81|-18.94|51|15.7/7|-3.52|8.7|2.82|0|
+|breakout / divergence / strict3 / half_st|-1.22|20|1.84|-12.67|35|19.8/7|-1.13|16.67|2.29|0|
+|support / reversal / strict3 / fixed2|-2.63|16.36|2.05|-26.38|55|14.3/6|-4.14|15.62|2.05|0|
+|breakout / reversal / strict3 / half_st|-4.67|19.13|2.62|-44.08|183|14/5|-9.41|18.56|2.01|0|
+|support / reversal / strict3 / fixed3|-2.49|12.96|2.86|-24.78|54|17.7/8.5|-3.69|12.9|2.8|0|
+|breakout / divergence / strict3 / fixed2|-1.82|20|2.05|-18.4|55|11.4/6|-1.97|20.83|2.04|0|
+
+### All 60 stage-two train profiles
+
+|Profile|CAGR %|WR %|R:R|Max DD %|Closed|Mean days|
+|---|---:|---:|---:|---:|---:|---:|
+|support / reversal / none / fixed2|-12.32|20.64|2.06|-56.53|218|23.5|
+|support / reversal / none / fixed3|-13.34|15.38|2.75|-60.72|221|25.8|
+|support / reversal / none / half_st|-14.35|16.16|2.17|-62.24|198|32|
+|support / reversal / rank / fixed2|-13.24|20.43|2.03|-59.34|230|23.2|
+|support / reversal / rank / fixed3|-13.48|15.89|2.68|-61.36|214|28.2|
+|support / reversal / rank / half_st|-14.85|16.5|2.07|-63.77|206|31.7|
+|support / reversal / loose3 / fixed2|-6.08|16.88|2.04|-32.86|77|17.7|
+|support / reversal / loose3 / fixed3|-6.15|12.99|2.9|-33.41|77|24.1|
+|support / reversal / loose3 / half_st|-7.05|14.29|2.04|-37.5|77|27.1|
+|support / reversal / loose6 / fixed2|-2.69|19.44|1.88|-16.25|36|26.5|
+|support / reversal / loose6 / fixed3|-2.53|16.67|2.53|-16.04|36|32.3|
+|support / reversal / loose6 / half_st|-2.97|16.67|2.08|-17.58|36|37.8|
+|support / reversal / strict3 / fixed2|-1.56|18.18|2.04|-11.78|22|9.9|
+|support / reversal / strict3 / fixed3|-1.65|13.64|2.92|-14.13|22|17.4|
+|support / reversal / strict3 / half_st|-1.89|18.18|1.54|-13.19|22|16|
+|support / divergence / none / fixed2|-3.55|22.67|2.04|-21.26|75|23.2|
+|support / divergence / none / fixed3|-2.54|19.18|2.95|-19.93|73|32.6|
+|support / divergence / none / half_st|-3.47|21.62|2.17|-23.04|74|32.2|
+|support / divergence / rank / fixed2|-3.55|22.67|2.04|-21.26|75|23.2|
+|support / divergence / rank / fixed3|-2.54|19.18|2.95|-19.93|73|32.6|
+|support / divergence / rank / half_st|-3.47|21.62|2.17|-23.04|74|32.2|
+|support / divergence / loose3 / fixed2|-1.71|7.14|2.03|-9.89|14|13.4|
+|support / divergence / loose3 / fixed3|-1.56|7.14|2.97|-9.07|14|13.5|
+|support / divergence / loose3 / half_st|-1.87|7.14|1.03|-10.74|14|14.2|
+|support / divergence / loose6 / fixed2|-1.01|11.11|2.01|-8.48|9|17.8|
+|support / divergence / loose6 / fixed3|-0.86|11.11|2.95|-8.48|9|20.1|
+|support / divergence / loose6 / half_st|-1.03|11.11|1.84|-8.48|9|19.4|
+|support / divergence / strict3 / fixed2|-0.49|0|NA|-2.92|3|6|
+|support / divergence / strict3 / fixed3|-0.49|0|NA|-2.92|3|6|
+|support / divergence / strict3 / half_st|-0.49|0|NA|-2.92|3|6|
+|breakout / reversal / none / fixed2|-30.9|21.31|2.03|-89.6|807|10.5|
+|breakout / reversal / none / fixed3|-25.29|18.12|2.71|-83.68|712|12.7|
+|breakout / reversal / none / half_st|-19.47|18.81|2.55|-73.94|452|14.8|
+|breakout / reversal / rank / fixed2|-30.35|21.59|2.02|-88.95|806|10.5|
+|breakout / reversal / rank / fixed3|-25.11|19.08|2.69|-83.34|692|13|
+|breakout / reversal / rank / half_st|-16.95|19.46|2.64|-68.63|447|15.4|
+|breakout / reversal / loose3 / fixed2|-22.06|21.6|2|-77.84|514|8.9|
+|breakout / reversal / loose3 / fixed3|-18.89|19.05|2.63|-71.82|483|11|
+|breakout / reversal / loose3 / half_st|-12.16|17.36|2.74|-54.64|265|12.8|
+|breakout / reversal / loose6 / fixed2|-10.36|23.84|2.03|-51.55|281|9.7|
+|breakout / reversal / loose6 / fixed3|-10.88|19.92|2.61|-52.98|256|12.4|
+|breakout / reversal / loose6 / half_st|-4.81|16.67|2.73|-28.33|126|12.2|
+|breakout / reversal / strict3 / fixed2|-11.68|18.65|2.05|-52.97|193|9|
+|breakout / reversal / strict3 / fixed3|-10.19|16.02|2.73|-48.01|181|10.3|
+|breakout / reversal / strict3 / half_st|-1.62|17.86|3.49|-17.36|84|13.7|
+|breakout / divergence / none / fixed2|-12.26|20.1|1.99|-57.03|209|9.1|
+|breakout / divergence / none / fixed3|-13.33|15.69|2.6|-60.93|204|11.3|
+|breakout / divergence / none / half_st|-5.78|15.31|2.31|-36.74|98|12.4|
+|breakout / divergence / rank / fixed2|-12.26|20.1|1.99|-57.03|209|9.1|
+|breakout / divergence / rank / fixed3|-13.33|15.69|2.6|-60.93|204|11.3|
+|breakout / divergence / rank / half_st|-5.78|15.31|2.31|-36.74|98|12.4|
+|breakout / divergence / loose3 / fixed2|-5.96|17.28|1.95|-31.79|81|10.1|
+|breakout / divergence / loose3 / fixed3|-6.26|12.82|2.7|-34.27|78|12.2|
+|breakout / divergence / loose3 / half_st|-4.54|11.63|1.28|-26.21|43|14.8|
+|breakout / divergence / loose6 / fixed2|-2.29|21.95|2.01|-14.42|41|13.7|
+|breakout / divergence / loose6 / fixed3|-3.15|13.16|2.85|-19.86|38|18.3|
+|breakout / divergence / loose6 / half_st|-2.16|13.04|1.26|-14.38|23|15|
+|breakout / divergence / strict3 / fixed2|-1.72|19.35|2.05|-10.98|31|14.6|
+|breakout / divergence / strict3 / fixed3|-1.1|17.86|2.86|-9.63|28|17.6|
+|breakout / divergence / strict3 / half_st|-1.24|18.18|1.56|-9.47|22|18|
+
+Conclusion: increasing retest opportunities did not improve performance sufficiently. Do not promote a research profile into the live system based on these results; required fundamental and granular shareholder disclosures are not yet validated point-in-time.
