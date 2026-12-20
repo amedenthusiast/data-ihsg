@@ -1,4 +1,7 @@
 # Frozen Supertrend reference, bounded tuning, walk-forward and 1000 paths
+
+> **Benchmark update (20 Dec 2026):** Owner selected ST 2.75 (`st275`) as the frozen research benchmark. See [current benchmark specification](TRADING-BENCHMARK-ST275.md). Earlier benchmark labels and numerical results below are historical; live alert configuration is unchanged.
+
 [Final nested-seed run](https://github.com/amedenthusiast/data-ihsg/actions/runs/50635000384). [Independent-seed sensitivity run](https://github.com/amedenthusiast/data-ihsg/actions/runs/50634726727). Same 905 stocks and 142 KSEI months, 2,413 sessions 2016-12-19–2026-12-18. 9 local candidate profiles (frozen + 8 one-at-a-time changes), plus both older references. Original 100 block-21 paths are exactly first 100 of expanded seed 20122026 sample. Frozen reference first 100 CAGR p5/median/p95 -1.63/9.38/19.82%, full 1000 -2.19/7.47/19.12%. Actual ten-year CAGR 3.72% unchanged; 2023–2026 holdout CAGR 7.33% unchanged. 
 
 ## Freeze protocol (research, no live change)
