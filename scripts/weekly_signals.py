@@ -31,11 +31,29 @@ def completed(c, freq, n):
     return bool((s > ema(s,n)).asof(c.index[-1])) if len(s)>=n else False
 
 
+def risk_off(c):
+    """Risk-off regime on completed IHSG daily closes."""
+    if len(c)<201:
+        raise ValueError("Insufficient IHSG history")
+    below200 = c < c.rolling(200).mean()
+    d, w = c.pct_change(), c.pct_change(5)
+    return bool((below200.iloc[-2:].all()) or
+                (c.iloc[-1]<c.rolling(50).mean().iloc[-1] and
+                 (d.iloc[-1]<=-.02 or w.iloc[-1]<=-.05)) or d.iloc[-1]<=-.03)
+
+
+def risk_exit(q, c):
+    """Two consecutive stock closes below EMA20 while IHSG is risk-off."""
+    if len(q)<21 or len(c)<201 or not q.index[-2:].equals(c.index[-2:]):
+        return False
+    return risk_off(c) and bool((q.c < ema(q.c,20)).iloc[-2:].all())
+
+
 def market(c):
     if len(c)<201:
         raise ValueError("Insufficient IHSG history")
     d, w = c.pct_change().iloc[-1], c.pct_change(5).iloc[-1]
-    return bool(c.iloc[-1]>c.iloc[-200:].mean() and d>-.01 and w>-.03)
+    return bool(not risk_off(c) and c.iloc[-1]>c.iloc[-200:].mean() and d>-.01 and w>-.03)
 
 
 def step(price):
@@ -117,7 +135,7 @@ def main(root, output):
     if counts["eligible"]<100:
         raise ValueError("Inadequate archive coverage")
     result=dict(strategy="WC-RS15-2D-v1",session=day.isoformat(),market_open_for_signals=allowed,
-                coverage=counts,signals=sorted(matched,key=lambda x:-x["rs_pp"]))
+                risk_off=risk_off(index),coverage=counts,signals=sorted(matched,key=lambda x:-x["rs_pp"]))
     output.write_text(json.dumps(result,allow_nan=False,indent=2)+"\n")
     print(day,counts,"market gate",allowed,"signals",len(matched))
 

@@ -1,7 +1,7 @@
-"""KSEI Balancepos, schema from detail_data.balance. No trade gating."""
+"""Monthly KSEI ownership changes, using conservative publication availability."""
 import gzip
 import json
-from datetime import date, timedelta
+from datetime import date
 
 
 def load_flow():
@@ -9,24 +9,65 @@ def load_flow():
         return json.load(f)["balance"]
 
 
-def flow(history, ticker, day, lag=20):
-    cutoff = date.fromisoformat(str(day)[:10]) - timedelta(days=lag)
-    rows = sorted((date.fromisoformat(d), v) for d, v in history.get(ticker, [])
-                  if d <= cutoff.isoformat() and len(v) == 18 and min(v) >= 0 and sum(v))
-    if len(rows) < 2:
-        return None
-    (a, x), (b, y) = rows[-2:]
-    if not 25 <= (b-a).days <= 36 or (cutoff-b).days > 40:
-        return None
+# Retail distribution > active local accumulation > passive local and foreign.
+PROFILES = {
+    "equal3": (3, (1,1,1,1), False),
+    "retail3": (3, (4,3,1,1), False),
+    "retail6": (6, (4,3,1,1), False),
+    "consistent3": (3, (4,3,1,1), True),
+    "consistent6": (6, (4,3,1,1), True),
+    "active3": (3, (3,4,1,1), True),
+}
+DEFAULT = "consistent3"
 
-    # CP PF IB ID MF OT SC FD IS, local then foreign.
+
+def month(d):
+    return d.year*12+d.month-1
+
+
+def monthly_changes(history,ticker,day,horizon):
+    # Month M is available from the first day of M+2; actual historic
+    # publication timestamps are unavailable. This avoids look-ahead.
+    cutoff = month(date.fromisoformat(str(day)[:10]))-2
+    by_month={}
+    for d,v in sorted(history.get(ticker,[])):
+        if month(date.fromisoformat(d))<=cutoff and len(v)==18 and min(v)>=0 and sum(v)>0:
+            by_month[month(date.fromisoformat(d))]=(d,v)
+    if any(m not in by_month for m in range(cutoff-horizon,cutoff+1)):
+        return None
     def shares(v):
         return [100 * sum(v[i] for i in group) / sum(v)
-                for group in ((0, 2, 6), (1, 4, 8), (3,), range(9, 18))]
+                for group in ((3,), (0,2,6), (1,4,8), range(9,18))]
+    rows=[shares(by_month[m][1]) for m in range(cutoff-horizon,cutoff+1)]
+    changes=[[(-1 if i==0 else 1)*(y-x) for i,(x,y) in enumerate(zip(a,b))]
+             for a,b in zip(rows,rows[1:])]
+    return by_month[cutoff][0],changes
 
-    active, passive, retail, foreign = [j-i for i, j in zip(shares(x), shares(y))]
-    def sign(z):
-        return int(z >= .05) - int(z <= -.05)
-    score = sign(active) + sign(foreign) - sign(retail)
-    return score, (f"{b} | {score:+d} | Δ pp aktif lokal {active:+.2f}, "
-                   f"pasif lokal {passive:+.2f}, individu lokal {retail:+.2f}, asing {foreign:+.2f}")
+
+def flow(history,ticker,day,profile=DEFAULT):
+    horizon,weights,consistency=PROFILES[profile]
+    result=monthly_changes(history,ticker,day,horizon)
+    if result is None:
+        return None
+    end,changes=result
+    sums=[sum(z) for z in zip(*changes)]
+    direction=lambda x: int(x>=.05)-int(x<=-.05)
+    signs=[[direction(z) for z in row] for row in changes]
+    counts=[sum(row[i]>0 for row in signs) for i in range(4)]
+    scores=[sum(row[i] for row in signs)/horizon for i in range(4)]
+    if consistency:
+        # Reward a consecutive positive run only when cumulative change agrees.
+        for i in range(4):
+            streak=0
+            for row in reversed(signs):
+                if row[i]!=1:
+                    break
+                streak+=1
+            if sums[i]>0:
+                scores[i]+=streak/horizon
+            elif sums[i]<0:
+                scores[i]-=sum(row[i]<0 for row in signs)/horizon
+    total=round(sum(w*s for w,s in zip(weights,scores)),4)
+    return total, (f"{end} | {profile} {total:+.2f} | {horizon} perubahan bulanan | "
+        f"Δ pp distribusi ID {-sums[0]:+.2f} (bulan turun {counts[0]}/{horizon}) | "
+        f"CP+IB+SC {sums[1]:+.2f} | MF+PF+IS {sums[2]:+.2f} | Foreign {sums[3]:+.2f}")

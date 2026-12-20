@@ -3,8 +3,8 @@ import json
 import re
 from pathlib import Path
 import pandas as pd
-from weekly_signals import read_bars, candidate, step, market
-from rs15_flow import load_flow, flow
+from weekly_signals import read_bars, candidate, step, market, risk_off, ema
+from rs15_flow import load_flow, flow, PROFILES
 
 ROOT = Path("archive/trends")
 hist = load_flow()
@@ -29,6 +29,7 @@ for path in sorted(ROOT.glob("*.json")):
         continue
     prev = q.c.shift()
     tr = pd.concat([q.h-q.l, (q.h-prev).abs(), (q.l-prev).abs()], axis=1).max(axis=1)
+    q["below2"] = (q.c<ema(q.c,20)).rolling(2).sum().eq(2)
     q["trail"] = q.l.rolling(20).min()-.2*tr.rolling(14).mean()
     bars[t] = q.to_dict("index")
     # Exact necessary conditions, computed on trailing windows only.
@@ -45,58 +46,102 @@ assert len(bars)>=100
 print("universe",len(bars),"signals",sum(map(len,signals.values())),flush=True)
 
 
-def run(lag, rank):
-    cash = capital = peak = 100_000_000
-    positions = {}
-    dd = trades = covered = seen = 0
-    for yesterday, day in zip(days, days[1:]):
-        equity = cash+sum(p["n"]*p["last"] for p in positions.values())
-        plans = []
+risk_days={d for d in days if risk_off(idx.c.loc[:d])}
+scores={}
+for d, ss in signals.items():
+    for s in ss:
+        t=s["ticker"]
+        for profile in PROFILES:
+            f=flow(hist,t,d,profile)
+            scores[d,t,profile]=f[0] if f else None
+
+
+def run(period, subset, profile, mode="rank", slippage=0):
+    cash=capital=peak=100_000_000
+    positions={}
+    dd=trades=wins=closed=covered=seen=0
+    risk_exits=0
+    for yesterday,day in zip(subset, subset[1:]):
+        equity=cash+sum(p["n"]*p["last"] for p in positions.values())
+        # Confirmed exits at the next open, prioritizing an opening stop gap.
+        for t,p in list(positions.items()):
+            b=bars[t].get(day)
+            prev=bars[t].get(yesterday)
+            if not b or b["v"]<=0:
+                continue
+            if b["o"]<=p["stop"] or (yesterday in risk_days and prev and prev["below2"]):
+                value=p["n"]*b["o"]*.9955*(1-slippage)
+                cash+=value
+                closed+=1
+                wins+=value>p["cost"]
+                risk_exits+=b["o"]>p["stop"]
+                del positions[t]
+        plans=[]
         for s in signals[yesterday]:
-            f = flow(hist, s["ticker"], yesterday, lag)
-            seen += 1
-            covered += int(f is not None)
-            plans.append((f[0] if f and rank else 0, s["rs_pp"], s))
-        if idx.at[day,"o"] > .99*idx.at[yesterday,"c"]:
-            for _, _, s in sorted(plans,key=lambda a:a[:2],reverse=True):
-                t = s["ticker"]
-                b = bars[t].get(day)
-                if t in positions or len(positions)>=5 or not b or b["v"]<=0:
+            f=scores.get((yesterday,s["ticker"],profile))
+            seen+=1
+            covered+=f is not None
+            if mode=="positive" and (f is None or f<=0):
+                continue
+            plans.append((f if f is not None else 0,s["rs_pp"],s))
+        if idx.at[day,"o"]>.99*idx.at[yesterday,"c"]:
+            for _,_,s in sorted(plans,key=lambda a:a[:2],reverse=True):
+                t=s["ticker"]
+                b=bars[t].get(day)
+                if t in positions or len(positions)>=5 or not b or not b["v"]>0:
                     continue
                 if b["o"]<.96*s["close"] or b["l"]>s["limit"]:
                     continue
-                fill = min(b["o"],s["limit"])
-                stop = s["stop"]
-                if not .012 <= (fill-stop)/fill <= .16:
+                fill=min(b["o"],s["limit"])*(1+slippage)
+                stop=s["stop"]
+                if not .012<=(fill-stop)/fill<=.16:
                     continue
-                n = int(min(cash,equity/5)/(100*fill*1.0035))*100
+                n=int(min(cash,equity/5)/(100*fill*1.0035))*100
                 if n:
-                    cash -= n*fill*1.0035
-                    trades += 1
-                    positions[t] = dict(n=n, last=fill, stop=stop, active=False,
-                                        trigger=3*fill*1.0035/.9955-2*stop)
+                    cost=n*fill*1.0035
+                    cash-=cost
+                    trades+=1
+                    positions[t]=dict(n=n,last=fill,stop=stop,active=False,cost=cost,
+                                      trigger=3*fill*1.0035/.9955-2*stop)
         for t,p in list(positions.items()):
-            b = bars[t].get(day)
-            if not b or b["v"]<=0:
+            b=bars[t].get(day)
+            if not b or not b["v"]>0:
                 continue
-            if b["l"] <= p["stop"]:
-                cash += p["n"]*min(b["o"],p["stop"])*.9955
+            if b["l"]<=p["stop"]:
+                value=p["n"]*min(b["o"],p["stop"])*.9955*(1-slippage)
+                cash+=value
+                closed+=1
+                wins+=value>p["cost"]
                 del positions[t]
                 continue
-            p["last"] = b["c"]
-            p["active"] |= b["c"] >= p["trigger"]
+            p["last"]=b["c"]
+            p["active"] |= b["c"]>=p["trigger"]
             if p["active"]:
-                tick = step(b["trail"])
-                p["stop"] = max(p["stop"],b["trail"]//tick*tick)
-        nav = cash+sum(p["n"]*p["last"]*.9955 for p in positions.values())
-        peak = max(peak,nav)
-        dd = min(dd,nav/peak-1)
-    growth = nav/capital
-    print(f"RS15 lag={lag} rank={rank} scored={covered}/{seen} trades={trades} open={len(positions)} "
-          f"return={growth-1:.3%} annualized={growth**(365.25/(days[-1]-days[0]).days)-1:.3%} DD={dd:.3%}")
+                tick=step(b["trail"])
+                p["stop"]=max(p["stop"],b["trail"]//tick*tick)
+        nav=cash+sum(p["n"]*p["last"]*.9955 for p in positions.values())
+        peak=max(peak,nav)
+        dd=min(dd,nav/peak-1)
+    growth=nav/capital
+    result=dict(period=period,profile=profile or "RS",mode=mode,slippage=slippage,
+                cagr=round(100*(growth**(365.25/(subset[-1]-subset[0]).days)-1),3),
+                dd=round(dd*100,3),winrate=round(100*wins/closed,2) if closed else None,
+                trades=trades,closed=closed,open=len(positions),risk_exits=risk_exits,
+                coverage=round(100*covered/seen,1) if seen else None)
+    print("RESULT",json.dumps(result),flush=True)
 
 
-run(20,False)
-run(20,True)
-run(30,True)
-print("IHSG",idx.at[days[-1],"c"]/idx.at[days[0],"c"]-1)
+for label,subset in [("full",days),("train",days[days.year<=2024]),
+                      ("test2025",days[days.year==2025]),("test2026",days[days.year==2026])]:
+    if len(subset)<30:
+        continue
+    run(label,subset,None)
+    for profile in PROFILES:
+        run(label,subset,profile)
+    # Filtering is research only, not a production rule.
+    for profile in ("retail3","consistent3","consistent6"):
+        run(label,subset,profile,"positive")
+    if label=="full":
+        run(label,subset,None,slippage=.002)
+        run(label,subset,"consistent3",slippage=.002)
+    print("BENCHMARK",label,float(idx.at[subset[-1],"c"]/idx.at[subset[0],"c"]-1))

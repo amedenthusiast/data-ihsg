@@ -30,5 +30,22 @@ with patch.object(bot,"send") as send, patch.object(bot,"daily",return_value=q),
 x = [100]*18
 y = x.copy()
 y[3]+=40
-assert bot.flow({"BBCA":[("2026-01-30",x),("2026-02-27",y)]},"BBCA","2026-03-20")[0]<0
+from weekly_signals import risk_off, risk_exit
+idx = pd.Series([100.]*200+[98.,97.],index=pd.date_range("2025-01-01",periods=202))
+assert risk_off(idx)
+assert not risk_off(pd.Series([100.]*201+[99.5],index=idx.index))
+stock = pd.DataFrame({"c":[100.]*200+[99.,98.]},index=idx.index)
+assert risk_exit(stock,idx)
+stock.iloc[-1,0]=105
+assert not risk_exit(stock,idx)
+fall=[100]*18
+rows=[]
+for m in range(1,5):
+    v=fall.copy()
+    v[3]-=m*10
+    v[0]+=m*10
+    rows.append((f"2026-{m:02d}-28",v))
+assert bot.flow({"BBCA":rows},"BBCA","2026-06-01")[0]>0
+assert bot.flow({"BBCA":rows},"BBCA","2026-05-31") is None
+assert bot.flow({"BBCA":rows},"BBCA","2026-06-01","consistent6") is None
 print("RS15 offline checks passed")

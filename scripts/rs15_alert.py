@@ -12,7 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import requests
 import gspread
-from weekly_signals import step, read_bars
+from weekly_signals import step, read_bars, risk_exit
 from rs15_flow import load_flow, flow
 
 TZ = ZoneInfo("Asia/Jakarta")
@@ -131,6 +131,7 @@ def scan_position(ws, i, row, ledger):
         raise ValueError
     ident = f"{t}-{start}-{buy}-{lot}-{tm}"
     if ident==key and state in ("SENT","PENDING"):
+        ws.update_cell(i,10,quotes(t)[-1][3])
         return
     bars = quotes(t)
     level = trail(daily(t),start,buy,sl,old or 0)
@@ -145,14 +146,24 @@ def scan_position(ws, i, row, ledger):
     elif start==today:
         since = datetime.fromisoformat(row[15]) if key==ident and row[15] else now
     found = hit(bars,since,max(sl,level))
+    reason = "Trailing Stop" if level>sl else "Stop Loss"
     if start==today and not tm and bars[-1][3]<=max(sl,level):
         found = bars[-1][0],bars[-1][3]
+    # A confirmed risk-off exit uses the next available open, unless the
+    # structural stop already triggered at that open.
+    q = daily(t)
+    idx = daily("IHSG")
+    q, idx = q[q.index.date<today], idx[idx.index.date<today]
+    if start<today and len(q)>1 and q.index[-1].date()>=start and risk_exit(q,idx.c):
+        if not found or found[0]>bars[0][0]:
+            found = bars[0][0],bars[0][1]
+            reason = "Risk-Off 2-Day"
     check = since.isoformat() if start==today and not tm else now.isoformat()
     ws.update([[ident,"PENDING" if found else "OPEN",check]],f"N{i}:P{i}")
     if found:
         ts,price = found
-        reason = "Trailing Stop" if level>sl else "Stop Loss"
-        send(subject(t,price,reason),f"{t} | {ts:%Y-%m-%d %H:%M} WIB | {reason} {max(sl,level)} tersentuh. "
+        detail = "Dua penutupan di bawah EMA20 saat IHSG risk-off." if reason=="Risk-Off 2-Day" else f"Level {max(sl,level)} tersentuh."
+        send(subject(t,price,reason),f"{t} | {ts:%Y-%m-%d %H:%M} WIB | {reason}. {detail} "
              f"Harga indikatif {price:g}, terakhir {bars[-1][3]:g}. Periksa posisi dan likuiditas.")
         ws.update_cell(i,15,"SENT")
 
@@ -165,6 +176,9 @@ def entry_ok(s, market, bars, prev):
 
 
 def main():
+    if today.weekday()>=5:
+        print("Weekend: no market alerts")
+        return
     book = gspread.service_account_from_dict(json.loads(os.environ["BOT_SA_JSON"]),
         scopes=["https://www.googleapis.com/auth/spreadsheets"]).open_by_key(os.environ["BOT_SHEET_ID"])
     ws, log = book.worksheet("Sheet1"), book.worksheet("RS15")
@@ -238,7 +252,7 @@ def main():
                 if key in current:
                     continue
                 f = flow(hist,t,day)
-                msg = (f"{key} | Weekly Contraction RS15 | data {day}\n"
+                msg = (f"{key} | Weekly Contraction + Wide Trailing Stop + Risk-Off 2-Day + RS15 | data {day}\n"
                        f"Close {s['close']} | limit {s['limit']} | jarak {s['gap_ticks']} tick "
                        f"{'(≤5 tick)' if s['gap_ticks']<=5 else ''}\n"
                        f"SL {s['stop']} | aktivasi trailing pada close ≥ {s['activate_2R']} (2R)\n"
