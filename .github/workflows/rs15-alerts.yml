@@ -1,0 +1,83 @@
+name: Trading Bot RS15
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/rs15_alert.py', 'scripts/test_alert.py', '.github/workflows/rs15-alerts.yml']
+  schedule:
+    - cron: '*/5 2,4,6,8 * * 1-5'
+    - cron: '5-55/5 3,5,7,9 * * 1-5'
+    - cron: '0 3,5,7,9 * * 1-5'
+    - cron: '45 0,13 * * 1-5'
+  workflow_run:
+    workflows: ['Weekly Contraction RS15 alerts']
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: private-rs15
+  cancel-in-progress: false
+jobs:
+  alerts:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - id: config
+        env:
+          READY: ${{ secrets.BOT_SA_JSON != '' && secrets.BOT_SHEET_ID != '' && secrets.BOT_GMAIL != '' && secrets.BOT_APP_PASSWORD != '' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "live=$READY" >> "$GITHUB_OUTPUT"
+          if [ "$READY" != true ]; then
+            echo "::warning::Missing credentials. Private portfolio checks and email are disabled."
+          fi
+          if [ "$READY" = true ] || [ "$EVENT" = push ] || [ "$EVENT" = workflow_dispatch ]; then
+            echo "test=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.test == 'yes'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.config.outputs.test == 'yes'
+        with:
+          python-version: '3.12'
+      - name: Offline tests
+        if: steps.config.outputs.test == 'yes'
+        run: |
+          pip install -q numpy==2.2.6 pandas==2.2.3 gspread==6.2.1
+          python scripts/test_alert.py
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.live == 'true'
+        with:
+          ref: technical-snapshots
+          path: archive
+          sparse-checkout: trends
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.live == 'true'
+        with:
+          ref: weekly-signals
+          path: feed
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.live == 'true'
+        with:
+          ref: idx-data-snapshots
+          path: data
+          persist-credentials: false
+      - name: Install IDX CLI
+        if: steps.config.outputs.live == 'true'
+        continue-on-error: true
+        run: npm install -g ihsg-cli@0.8.6 && idx --version
+      - name: Monitor private tracker
+        if: steps.config.outputs.live == 'true' && github.event_name != 'push'
+        env:
+          BOT_SA_JSON: ${{ secrets.BOT_SA_JSON }}
+          BOT_SHEET_ID: ${{ secrets.BOT_SHEET_ID }}
+          BOT_GMAIL: ${{ secrets.BOT_GMAIL }}
+          BOT_APP_PASSWORD: ${{ secrets.BOT_APP_PASSWORD }}
+          SCREEN: 'yes'
+        run: python scripts/rs15_alert.py
