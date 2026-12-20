@@ -1,5 +1,8 @@
 # Trading research benchmark — ST 2.75 v1.0 (20 December 2026)
 
+> **Current benchmark update (20 December 2026):** Owner selected Candidate A, ST 2.75 + 63-session return <40% and no maximum impulse, as [SFS-275 v1.1](TRADING-BENCHMARK-SFS275-V1.1.md). Earlier versions and historical results below remain preserved; no live trading changes.
+
+
 Status: **owner-selected, frozen research benchmark**. Profile `st275` from the original robustness run, not a new optimized strategy. ST 2.5 (`st_938`), ST 5.23%-median reference and fixed-TP reference remain preserved as historical controls. This designation supersedes the benchmark designation in the earlier research freeze protocol, but does not modify any historical results, live RS15 alerts, portfolio monitoring, or email code.
 
 ## Exact tested configuration
