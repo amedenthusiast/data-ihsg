@@ -1,0 +1,36 @@
+name: Structural flow retest exploration
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/structure-flow-stage2.yml']
+permissions:
+  contents: read
+jobs:
+  stage2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: idx-data-snapshots
+          path: data
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 pandas==2.2.3 requests yfinance
+      - run: python -u scripts/structure_flow_archive.py | tee coverage.txt
+        shell: bash
+      - run: RESEARCH_LONG=1 python -u scripts/structure_flow_stage2.py | tee results.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage2-results
+          path: |
+            coverage.txt
+            results.txt
