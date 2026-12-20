@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: private-rs15
+  group: rs15-connection-test
   cancel-in-progress: false
 jobs:
   connection:
