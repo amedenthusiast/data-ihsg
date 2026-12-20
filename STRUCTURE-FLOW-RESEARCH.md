@@ -1,5 +1,8 @@
 # Market structure + KSEI exploratory backtest
 
+> **Current benchmark update (20 December 2026):** Owner selected Candidate A, ST 2.75 + 63-session return <40% and no maximum impulse, as [SFS-275 v1.1](TRADING-BENCHMARK-SFS275-V1.1.md). Earlier versions and historical results below remain preserved; no live trading changes.
+
+
 > **Benchmark update (20 Dec 2026):** Owner selected ST 2.75 (`st275`) as the frozen research benchmark. See [current benchmark specification](TRADING-BENCHMARK-ST275.md). Earlier benchmark labels and numerical results below are historical; live alert configuration is unchanged.
 
 Research only; live RS15 alerts remain unchanged.
