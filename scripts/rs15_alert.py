@@ -12,6 +12,7 @@ import requests
 import gspread
 from weekly_signals import step, read_bars, risk_exit
 from rs15_flow import load_flow, flow
+from rs15_joint import joint_summary
 
 TZ = ZoneInfo("Asia/Jakarta")
 now = datetime.now(TZ)
@@ -277,6 +278,7 @@ def main():
                        f"{'(≤5 tick)' if s['gap_ticks']<=5 else ''}\n"
                        f"SL {s['stop']} | aktivasi trailing pada close ≥ {s['activate_2R']} (2R)\n"
                        f"RS63 {s['rs_pp']} pp | RSI {s['rsi']}\nKSEI {f[1] if f else 'N/A'}\n"
+                       f"Konfirmasi gabungan (informasi): {joint_summary(hist,t,day)}\n"
                        "Hanya sesi berikutnya setelah tanggal data. Cek harga sebelum entry. "
                        "Batal jika open IHSG ≤−1%, saham <−4%, stop tersentuh atau risiko di luar 1,2–16%.")
                 current[key] = ("PENDING",s["stop"])
