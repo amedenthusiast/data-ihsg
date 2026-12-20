@@ -1,4 +1,7 @@
 # Market structure + KSEI exploratory backtest
+
+> **Benchmark update (20 Dec 2026):** Owner selected ST 2.75 (`st275`) as the frozen research benchmark. See [current benchmark specification](TRADING-BENCHMARK-ST275.md). Earlier benchmark labels and numerical results below are historical; live alert configuration is unchanged.
+
 Research only; live RS15 alerts remain unchanged.
 
 ## Data
