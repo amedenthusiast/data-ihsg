@@ -34,9 +34,26 @@ def send(title, body):
     msg["Subject"] = title
     msg["To"] = msg["From"] = os.environ["BOT_GMAIL"]
     msg.set_content(body+"\nData dapat terlambat. Tidak ada eksekusi broker.")
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=18, context=ssl.create_default_context()) as server:
-        server.login(os.environ["BOT_GMAIL"],os.environ["BOT_APP_PASSWORD"])
+    context=ssl.create_default_context()
+    # Retry only before message submission. An ambiguous DATA response is
+    # never resubmitted automatically.
+    server=None
+    try:
+        try:
+            server=smtplib.SMTP("smtp.gmail.com",587,timeout=15)
+            server.ehlo()
+            server.starttls(context=context)
+            server.ehlo()
+            server.login(os.environ["BOT_GMAIL"],os.environ["BOT_APP_PASSWORD"].replace(" ",""))
+        except (OSError,smtplib.SMTPException):
+            if server:
+                server.close()
+            server=smtplib.SMTP_SSL("smtp.gmail.com",465,timeout=15,context=context)
+            server.login(os.environ["BOT_GMAIL"],os.environ["BOT_APP_PASSWORD"].replace(" ",""))
         server.send_message(msg)
+    finally:
+        if server:
+            server.close()
 
 
 def stamp(x):

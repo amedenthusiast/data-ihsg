@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/rs15-health.yml']
+  # Connection test is intentionally independent of scheduled monitoring.
 permissions:
   contents: read
 concurrency:
