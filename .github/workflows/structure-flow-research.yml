@@ -1,0 +1,66 @@
+name: Structural flow research
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/structure_flow_research.py', '.github/workflows/structure-flow-research.yml']
+permissions:
+  contents: read
+jobs:
+  matched-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: technical-snapshots
+          path: archive
+          sparse-checkout: trends
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: idx-data-snapshots
+          path: data
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 pandas==2.2.3
+      - run: python -u scripts/structure_flow_research.py | tee structure-flow-results.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: structure-flow-results
+          path: structure-flow-results.txt
+  archive-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests yfinance
+      - run: |
+          python - <<'PY'
+          import requests, concurrent.futures, datetime, calendar, zipfile, io
+          import yfinance as yf
+          dates=[datetime.date(y,m,calendar.monthrange(y,m)[1])-datetime.timedelta(days=k) for y in range(2016,2022) for m in (6,11) for k in range(5)]
+          def check(d):
+              if d.weekday()>4: return
+              try:
+                  u=f'https://web.ksei.co.id/Download/BalanceposEfek{d:%Y%m%d}.zip'
+                  r=requests.get(u,timeout=7)
+                  if r.ok and zipfile.is_zipfile(io.BytesIO(r.content)): print('KSEI_OK',d,len(r.content),flush=True)
+              except Exception: pass
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex: list(ex.map(check,dates))
+          print('KSEI probe finished',flush=True)
+          for symbol in ['BBCA.JK','BBRI.JK','ASII.JK','^JKSE']:
+              try:
+                  a=yf.Ticker(symbol).history(start='2015-01-01',end='2022-01-01',auto_adjust=False)
+                  print('YAHOO',symbol,len(a),a.index.min(),a.index.max(),flush=True)
+              except Exception as e: print('YAHOO_ERROR',symbol,str(e),flush=True)
+          PY
