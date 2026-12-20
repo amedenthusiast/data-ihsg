@@ -2,6 +2,7 @@
   "strategy": "WC-RS15-2D-v1",
   "session": "2026-12-18",
   "market_open_for_signals": false,
+  "risk_off": true,
   "coverage": {
     "eligible": 907,
     "stale": 0,
