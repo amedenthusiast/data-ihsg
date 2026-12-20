@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install numpy==2.2.6 pandas==2.2.3 requests yfinance
-      - run: python -u scripts/structure_flow_archive.py | tee coverage.txt
+      - run: python -u scripts/structure_flow_archive_retry.py | tee coverage.txt
         shell: bash
       - run: RESEARCH_LONG=1 python -u scripts/structure_flow_ihsg.py | tee results.txt
         shell: bash
@@ -34,3 +34,11 @@ jobs:
           path: |
             coverage.txt
             results.txt
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: matched-research-archive
+          path: |
+            research_flow.json.gz
+            research_archive/
+          retention-days: 30
