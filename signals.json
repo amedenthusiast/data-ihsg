@@ -1,13 +1,14 @@
 {
-  "strategy": "WC-RS15-2D-v1",
+  "strategy": "SFS-275-v1.1",
   "session": "2026-12-18",
   "market_open_for_signals": false,
-  "risk_off": true,
   "coverage": {
-    "eligible": 907,
+    "eligible": 905,
     "stale": 0,
-    "insufficient": 9,
-    "invalid": 0
+    "insufficient": 11,
+    "invalid": 0,
+    "flow_covered": 905,
+    "flow_pass": 244
   },
   "signals": []
 }
