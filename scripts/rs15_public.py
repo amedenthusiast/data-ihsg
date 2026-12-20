@@ -16,7 +16,8 @@ if not feed["market_open_for_signals"]:
 elif today.weekday()<5 and 9<=now.hour<17:
     expected = today-timedelta(days=3 if today.weekday()==0 else 1)
     if feed["session"]!=str(expected):
-        raise SystemExit("No valid prior session")
+        print("Entry skipped: no expected completed session")
+        raise SystemExit(0)
     market = quotes("IHSG")
     for s in feed["signals"]:
         t = s["ticker"]

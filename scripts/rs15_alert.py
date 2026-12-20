@@ -237,9 +237,18 @@ def main():
     if os.environ.get("SCREEN")=="yes" and (not intra or now.hour>=10):
         feed = json.loads(Path("feed/signals.json").read_text())
         day = date.fromisoformat(feed["session"])
-        expected = today if now.hour>=17 else today-timedelta(days=3 if today.weekday()==0 else 1)
-        if day!=expected or feed["strategy"]!="WC-RS15-2D-v1" or feed["coverage"]["eligible"]<100:
-            raise ValueError("feed")
+        # The after-close feed may arrive before 17:00. A fresh completed
+        # feed for today is for tomorrow; never validate it against today's open.
+        prior = today-timedelta(days=3 if today.weekday()==0 else 1)
+        expected = today if now.hour>=17 or (now.hour>=16 and day==today) else prior
+        if feed["strategy"]!="WC-RS15-2D-v1" or feed["coverage"]["eligible"]<100:
+            raise ValueError("feed integrity")
+        if day!=expected:
+            print("Entry skipped: no expected completed session (holiday or archive delay)")
+            if errors:
+                raise RuntimeError
+            return
+        validate_entry = intra and day<today
         hist = load_flow()
         prefix = "WC15-"+day.strftime("%Y%m%d")+"-"
         current = {k:v for k,v in ledger.items() if k.startswith(prefix)}
@@ -260,7 +269,7 @@ def main():
                     save()
                 continue
             try:
-                if intra:
+                if validate_entry:
                     prev = daily("IHSG").c.loc[day.isoformat()]
                     if not entry_ok(s,quotes("IHSG"),quotes(t),prev):
                         current[key] = ("INVALIDATED","")
