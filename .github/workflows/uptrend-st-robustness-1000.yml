@@ -1,4 +1,4 @@
-name: Frozen reference robustness and 1000 simulations
+name: Frozen reference robustness and nested 1000 simulations
 on:
   workflow_dispatch:
   push:
