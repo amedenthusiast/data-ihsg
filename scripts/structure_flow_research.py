@@ -26,7 +26,7 @@ print("DATE_COVERAGE",idx.index[0],idx.index[-1],min(d for a in hist.values() fo
 def month(d): return d.year*12+d.month
 def flow_table(t):
     rows={}
-    for d,v in sorted(hist.get(t,[])):
+    for d,v in sorted(hist.get(t,[]),key=lambda x:x[0]):
         if len(v)==18 and min(v)>=0 and sum(v)>0:
             rows[month(pd.Timestamp(d))]=100*np.asarray(v,float)/sum(v)
     out={}
