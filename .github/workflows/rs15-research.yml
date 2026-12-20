@@ -29,4 +29,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install numpy==2.2.6 pandas==2.2.3
-      - run: python scripts/rs15_test.py
+      - name: Verify CLI interface without credentials
+        continue-on-error: true
+        run: |
+          npm install -g ihsg-cli@0.8.6
+          idx -o json stocks intraday BBCA --interval 5m --limit 2
+      - run: python -u scripts/rs15_test.py

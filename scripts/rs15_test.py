@@ -9,13 +9,16 @@ from rs15_flow import load_flow, flow
 ROOT = Path("archive/trends")
 hist = load_flow()
 idx = read_bars(json.loads((ROOT/"IHSG.json").read_text()))
+from rs15_archive import extend
+extend(hist, idx.index)
 first = min(d for rows in hist.values() for d, _ in rows)
-days = idx.index[idx.index >= pd.Timestamp(first)+pd.Timedelta(days=66)]
+days = idx.index[idx.index > idx.index[200]]
 assert len(days)>40 and days[0] > idx.index[200]
 print("KSEI", first, max(d for rows in hist.values() for d,_ in rows), len(hist),
       "sessions", len(days), days[0], days[-1], flush=True)
 signals = {d: [] for d in days}
 allowed = {d for d in days if market(idx.c.loc[:d])}
+print("market allowed",len(allowed),flush=True)
 bars = {}
 for path in sorted(ROOT.glob("*.json")):
     t = path.stem
