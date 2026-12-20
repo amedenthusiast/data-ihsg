@@ -48,4 +48,8 @@ for m in range(1,5):
 assert bot.flow({"BBCA":rows},"BBCA","2026-06-01")[0]>0
 assert bot.flow({"BBCA":rows},"BBCA","2026-05-31") is None
 assert bot.flow({"BBCA":rows},"BBCA","2026-06-01","consistent6") is None
+from rs15_joint import joint_summary
+assert "3M KETAT (3/3" in joint_summary({"BBCA":rows},"BBCA","2026-06-01")
+assert "6M: data tidak lengkap" in joint_summary({"BBCA":rows},"BBCA","2026-06-01")
+assert "3M BELUM LOLOS (0/3" in joint_summary({"BBCA":[(d,[100]*18) for d,v in rows]},"BBCA","2026-06-01")
 print("RS15 offline checks passed")

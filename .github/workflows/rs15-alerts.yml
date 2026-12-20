@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/rs15_alert.py', 'scripts/test_alert.py', 'scripts/rs15_flow.py', 'scripts/weekly_signals.py', '.github/workflows/rs15-alerts.yml']
+    paths: ['scripts/rs15_alert.py', 'scripts/test_alert.py', 'scripts/rs15_flow.py', 'scripts/rs15_joint.py', 'scripts/weekly_signals.py', '.github/workflows/rs15-alerts.yml']
   schedule:
     - cron: '*/5 2,4,6,8 * * 1-5'
     - cron: '5-55/5 3,5,7,9 * * 1-5'
