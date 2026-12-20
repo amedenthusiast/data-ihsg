@@ -1,0 +1,39 @@
+name: Uptrend divergence flow and volume research
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/uptrend-divergence-flow-volume.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  paired-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: idx-data-snapshots
+          path: data
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: matched-research-archive
+          run-id: 50629498551
+          github-token: ${{ github.token }}
+          path: .
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy==2.2.6 pandas==2.2.3
+      - run: RESEARCH_LONG=1 python -u scripts/uptrend_divergence_flow_volume.py | tee results.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uptrend-flow-volume-results
+          path: results.txt
