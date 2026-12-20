@@ -48,7 +48,14 @@ def stamp(x):
 def validate(rows):
     bars = sorted((d,float(o),float(l),float(c)) for d,o,l,c in rows
                   if d.date()==today and d<=now and o and l and c and 0<l<=min(o,c))
-    if not bars or now-bars[-1][0]>timedelta(minutes=25):
+    # Compare to elapsed trading time, excluding the scheduled break.
+    end = 11*60+30 if today.weekday()==4 else 720
+    resume = 840 if today.weekday()==4 else 810
+    minutes = now.hour*60+now.minute
+    age = (now-bars[-1][0]).total_seconds()/60 if bars else 9999
+    if bars and bars[-1][0].hour*60+bars[-1][0].minute<=end:
+        age -= max(0,min(minutes,resume)-end)
+    if not bars or age>25:
         raise ValueError("stale")
     return bars
 
@@ -57,13 +64,15 @@ def validate(rows):
 def quotes(t):
     sym = "^JKSE" if t=="IHSG" else t+".JK"
     try:
-        proc = subprocess.run(["idx","-o","json","stocks","intraday",sym,"--interval","1m","--limit","500"],
+        proc = subprocess.run(["idx","-o","json","stocks","intraday",t if t!="IHSG" else sym,"--interval","1m","--limit","500"],
                               capture_output=True,timeout=18,check=True,env={
                                   k:os.environ[k] for k in ("PATH","HOME")})
         doc = json.loads(proc.stdout)
         if doc.get("stale"):
             raise ValueError
         data = doc["data"]
+        if data["symbol"] not in (sym,t):
+            raise ValueError
         return validate((stamp(b["time"]),b["open"],b["low"],b["close"]) for b in data["bars"])
     except Exception:
         r = requests.get("https://query1.finance.yahoo.com/v8/finance/chart/"+sym,
@@ -159,32 +168,41 @@ def main():
     book = gspread.service_account_from_dict(json.loads(os.environ["BOT_SA_JSON"]),
         scopes=["https://www.googleapis.com/auth/spreadsheets"]).open_by_key(os.environ["BOT_SHEET_ID"])
     ws, log = book.worksheet("Sheet1"), book.worksheet("RS15")
-    rows = ws.get("A1:P",value_render_option="UNFORMATTED_VALUE")
+    rows = ws.get("A1:Q",value_render_option="UNFORMATTED_VALUE")
     if rows[0][11:15]!=["Status","Match Time (WIB)","Alert ID","Alert State"]:
         raise ValueError
     ledger = {r[0]:(r[1],r[2] if len(r)>2 else None) for r in
               log.get("A2:C",value_render_option="UNFORMATTED_VALUE") if len(r)>=2}
     blocked = set()
+    cleared = set()
     errors = 0
     intra = 9<=now.hour<17
     for i,r in enumerate(rows[1:],2):
-        row = list(r)+[""]*(16-len(r))
+        row = list(r[:16])+[""]*(16-len(r[:16]))
         if not row[0]:
             continue
         t = str(row[0]).strip().upper()
         row[0] = t
         if str(row[11]).strip().upper() in ("CLOSED","INVALIDATED"):
             if any(row[13:]):
+                ws.update_cell(i,17,str(today))
                 ws.batch_clear([f"N{i}:P{i}"])
-            if row[8] and as_date(row[8])==today:
+            if any(row[13:]) or (len(r)>16 and r[16] and as_date(r[16])==today) or (row[8] and as_date(row[8])==today):
+                cleared.add(t)
                 blocked.add(t)
             continue
         blocked.add(t)
-        if intra:
+        if intra and (now.hour,now.minute)>=(9,10) and (now.hour,now.minute)<=(16,35):
             try:
                 scan_position(ws,i,row,ledger)
             except Exception:
                 errors += 1
+    if cleared:
+        keep = {k:v for k,v in ledger.items() if k.split("-")[-1] not in cleared}
+        data = [[k,*v] for k,v in keep.items()]+[["","",""]]*(len(ledger)-len(keep))
+        if data:
+            log.update(data,"A2:C"+str(len(data)+1))
+        ledger = keep
     if os.environ.get("SCREEN")=="yes" and (not intra or now.hour>=10):
         feed = json.loads(Path("feed/signals.json").read_text())
         day = date.fromisoformat(feed["session"])
@@ -206,7 +224,7 @@ def main():
             if not code.fullmatch(t) or s["rs_pp"]<15 or not 0<s["stop"]<s["limit"]<s["activate_2R"]:
                 continue
             if t in blocked or current.get(key,[""])[0]=="INVALIDATED":
-                if key in current:
+                if key in current and t not in cleared:
                     current[key] = ("INVALIDATED","")
                     save()
                 continue

@@ -27,11 +27,16 @@ jobs:
       - id: config
         env:
           READY: ${{ secrets.BOT_SA_JSON != '' && secrets.BOT_SHEET_ID != '' && secrets.BOT_GMAIL != '' && secrets.BOT_APP_PASSWORD != '' }}
+          SLOT: ${{ github.event.schedule }}
           EVENT: ${{ github.event_name }}
         run: |
           echo "live=$READY" >> "$GITHUB_OUTPUT"
           if [ "$READY" != true ]; then
             echo "::warning::Missing credentials. Private portfolio checks and email are disabled."
+          fi
+          if [ "$SLOT" = '0 3,5,7,9 * * 1-5' ] || [ "$EVENT" = push ] || [ "$EVENT" = workflow_dispatch ]; then
+            echo "public=yes" >> "$GITHUB_OUTPUT"
+            echo "test=yes" >> "$GITHUB_OUTPUT"
           fi
           if [ "$READY" = true ] || [ "$EVENT" = push ] || [ "$EVENT" = workflow_dispatch ]; then
             echo "test=yes" >> "$GITHUB_OUTPUT"
@@ -50,28 +55,32 @@ jobs:
           pip install -q numpy==2.2.6 pandas==2.2.3 gspread==6.2.1
           python scripts/test_alert.py
       - uses: actions/checkout@v4
-        if: steps.config.outputs.live == 'true'
+        if: steps.config.outputs.test == 'yes'
         with:
           ref: technical-snapshots
           path: archive
           sparse-checkout: trends
           persist-credentials: false
       - uses: actions/checkout@v4
-        if: steps.config.outputs.live == 'true'
+        if: steps.config.outputs.test == 'yes'
         with:
           ref: weekly-signals
           path: feed
           persist-credentials: false
       - uses: actions/checkout@v4
-        if: steps.config.outputs.live == 'true'
+        if: steps.config.outputs.test == 'yes'
         with:
           ref: idx-data-snapshots
           path: data
           persist-credentials: false
       - name: Install IDX CLI
-        if: steps.config.outputs.live == 'true'
+        if: steps.config.outputs.test == 'yes'
         continue-on-error: true
         run: npm install -g ihsg-cli@0.8.6 && idx --version
+      - name: Public entry screening
+        if: steps.config.outputs.public == 'yes'
+        continue-on-error: true
+        run: python scripts/rs15_public.py
       - name: Monitor private tracker
         if: steps.config.outputs.live == 'true' && github.event_name != 'push'
         env:
@@ -79,5 +88,5 @@ jobs:
           BOT_SHEET_ID: ${{ secrets.BOT_SHEET_ID }}
           BOT_GMAIL: ${{ secrets.BOT_GMAIL }}
           BOT_APP_PASSWORD: ${{ secrets.BOT_APP_PASSWORD }}
-          SCREEN: 'yes'
+          SCREEN: ${{ (github.event.schedule == '0 3,5,7,9 * * 1-5' || github.event.schedule == '45 0,13 * * 1-5' || github.event_name != 'schedule') && 'yes' || 'no' }}
         run: python scripts/rs15_alert.py
