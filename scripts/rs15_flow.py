@@ -30,7 +30,7 @@ def monthly_changes(history,ticker,day,horizon):
     # publication timestamps are unavailable. This avoids look-ahead.
     cutoff = month(date.fromisoformat(str(day)[:10]))-2
     by_month={}
-    for d,v in sorted(history.get(ticker,[])):
+    for d,v in sorted(history.get(ticker,[]),key=lambda row:row[0]):
         if month(date.fromisoformat(d))<=cutoff and len(v)==18 and min(v)>=0 and sum(v)>0:
             by_month[month(date.fromisoformat(d))]=(d,v)
     if any(m not in by_month for m in range(cutoff-horizon,cutoff+1)):
@@ -69,5 +69,5 @@ def flow(history,ticker,day,profile=DEFAULT):
                 scores[i]-=sum(row[i]<0 for row in signs)/horizon
     total=round(sum(w*s for w,s in zip(weights,scores)),4)
     return total, (f"{end} | {profile} {total:+.2f} | {horizon} perubahan bulanan | "
-        f"Δ pp distribusi ID {-sums[0]:+.2f} (bulan turun {counts[0]}/{horizon}) | "
+        f"Δ pp kepemilikan ID {-sums[0]:+.2f} (bulan turun {counts[0]}/{horizon}) | "
         f"CP+IB+SC {sums[1]:+.2f} | MF+PF+IS {sums[2]:+.2f} | Foreign {sums[3]:+.2f}")

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/rs15_test.py', '.github/workflows/rs15-research.yml']
+    paths: ['scripts/rs15_test.py', 'scripts/rs15_flow.py', 'scripts/weekly_signals.py', '.github/workflows/rs15-research.yml']
 permissions:
   contents: read
 jobs:
