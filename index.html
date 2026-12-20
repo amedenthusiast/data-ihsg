@@ -724,7 +724,7 @@ async function showTrends(){
 function marketPage() {
   const range=view.range;
   const widgetRange=range==="1Y"?"12M":range;
-  const chart=panel("IHSG Price Movement",null,`<tv-advanced-chart symbol="IDX:COMPOSITE" interval="1D" timezone="Asia/Jakarta" date-range="${widgetRange}" range="${widgetRange}" show-date-ranges allow-symbol-change></tv-advanced-chart>
+  const chart=panel("IHSG Price Movement",null,`<tv-advanced-chart symbol="IDX:COMPOSITE" interval="1D" timezone="Asia/Jakarta" studies='["Volume@tv-basicstudies"]' date-range="${widgetRange}" range="${widgetRange}" show-date-ranges allow-symbol-change></tv-advanced-chart>
     <p class="stamp"><a class="cli-link" href="https://www.tradingview.com/symbols/IDX-COMPOSITE/" target="_blank" rel="noopener">Open chart on TradingView ↗</a></p>`);
   const head=heading("IHSG Price & Foreign Flow","",select("range",marketRanges,range,"Chart period"));
   const latest=market.at(-1);
@@ -1497,7 +1497,7 @@ function stockPage() {
     `<div class="tabs" aria-label="Stock detail views">${tabs(details,"detail",view.detail)}</div>`;
   if(view.detail==="summary"){
     const chart=panel("Price Chart · "+escape(stock.code),null,`<tv-advanced-chart symbol="IDX:${escape(stock.code)}" interval="1D"
-      timezone="Asia/Jakarta" studies='["STD;Stochastic_RSI","STD;MACD"]' allow-symbol-change></tv-advanced-chart>`);
+      timezone="Asia/Jakarta" studies='["Volume@tv-basicstudies","STD;MACD","STD;Stochastic_RSI"]' allow-symbol-change></tv-advanced-chart>`);
     return head+stockSummary(stock)+trendPanel(stock.code)+chart;
   }
   const body={
