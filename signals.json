@@ -1,0 +1,12 @@
+{
+  "strategy": "WC-RS15-2D-v1",
+  "session": "2026-12-18",
+  "market_open_for_signals": false,
+  "coverage": {
+    "eligible": 907,
+    "stale": 0,
+    "insufficient": 9,
+    "invalid": 0
+  },
+  "signals": []
+}
