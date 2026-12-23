@@ -25,7 +25,7 @@ jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-   services:
+  services:
     flaresolverr:
       image: ghcr.io/flaresolverr/flaresolverr:latest
       env:
