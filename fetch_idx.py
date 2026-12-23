@@ -151,8 +151,14 @@ def describe_error(error):
     return str(error)
 
 
+CF_FAILED_HOSTS = set()
+
+
 def solve_cloudflare(url):
     global CF_SESSION
+    host = origin(url)
+    if host in CF_FAILED_HOSTS:
+        return None
     last_err = None
     res = None
     for _ in range(3):
@@ -170,9 +176,11 @@ def solve_cloudflare(url):
 
     if res is None:
         print(f"[FlareSolverr unreachable] {last_err}")
+        CF_FAILED_HOSTS.add(host)
         return None
     if res.get("status") != "ok":
         print(f"[FlareSolverr failed] {res.get('message')}")
+        CF_FAILED_HOSTS.add(host)
         return None
 
     solution = res["solution"]
@@ -190,7 +198,6 @@ def solve_cloudflare(url):
     CF_SESSION = sess
     return solution.get("response", "").encode("utf-8")
 
-
 def get(url):
     expected_host = origin(url)
     for attempt in range(3):
@@ -198,14 +205,14 @@ def get(url):
         delay = 2 ** attempt
         active_session = CF_SESSION or SESSION
         try:
-            response = active_session.get(url, headers=request_headers(url), timeout=25, allow_redirects=True)
+            response = active_session.get(url, headers=request_headers(url), timeout=45, allow_redirects=True)
             if origin(response.url) != expected_host:
                 raise ValueError("Report redirected outside the publisher")
             if response.status_code == 403 and response.headers.get("cf-mitigated", "").lower() == "challenge":
                 solved = solve_cloudflare(url)
                 if solved is not None:
                     if Path(urlsplit(url).path.lower()).suffix in {".xlsx", ".pdf", ".zip"}:
-                        response = CF_SESSION.get(url, headers=request_headers(url), timeout=25, allow_redirects=True)
+                        response = CF_SESSION.get(url, headers=request_headers(url), timeout=45, allow_redirects=True)
                     else:
                         if len(solved) > MAX_BYTES:
                             raise ValueError("Response exceeds size limit")
