@@ -40,12 +40,30 @@ jobs:
 
       - name: Check Byparr service
         run: |
-          curl -fsS \
-            --retry 5 \
-            --retry-connrefused \
-            --max-time 15 \
-            http://localhost:8191/docs \
-            -o /dev/null
+          for i in {1..10}; do
+            if curl -fsS --max-time 15 http://localhost:8191/docs -o /dev/null; then
+              echo "Byparr is up"
+              exit 0
+            fi
+            echo "Waiting for Byparr... ($i/10)"
+            sleep 5
+          done
+          echo "Byparr failed to start"
+          exit 1
+
+      - name: Test Byparr against IDX (diagnostic)
+        run: |
+          echo "=== Sending request.get to Byparr for https://www.idx.co.id ==="
+          curl -sS -X POST http://localhost:8191/v1 \
+            -H "Content-Type: application/json" \
+            -d '{"cmd": "request.get", "url": "https://www.idx.co.id", "maxTimeout": 120000}' \
+            -o /tmp/byparr-response.json \
+            -w "\nHTTP_CODE=%{http_code}\nTIME_TOTAL=%{time_total}s\n"
+          echo "=== Raw response ==="
+          cat /tmp/byparr-response.json
+          echo
+          echo "=== Pretty printed ==="
+          python -m json.tool /tmp/byparr-response.json || true
           
       - name: Check out the validated data snapshot
         uses: actions/checkout@v4
