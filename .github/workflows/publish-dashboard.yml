@@ -27,10 +27,10 @@ jobs:
     timeout-minutes: 25
     services:
       flaresolverr:
-        image: ghcr.io/thephaseless/byparr:2.1.0
+        image: ghcr.io/thephaseless/byparr:latest
         ports:
           - 8191:8191
-        options: --shm-size=1g
+        options: --shm-size=1g --memory=2g
     permissions:
       contents: write
     steps:
