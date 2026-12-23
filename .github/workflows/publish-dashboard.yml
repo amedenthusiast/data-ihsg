@@ -27,15 +27,25 @@ jobs:
     timeout-minutes: 25
     services:
       flaresolverr:
-        image: ghcr.io/flaresolverr/flaresolverr:latest
+        image: ghcr.io/thephaseless/byparr:latest
         ports:
           - 8191:8191
+        options: --shm-size=1g
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Check Byparr service
+        run: |
+          curl -fsS \
+            --retry 5 \
+            --retry-connrefused \
+            --max-time 15 \
+            http://localhost:8191/docs \
+            -o /dev/null
           
       - name: Check out the validated data snapshot
         uses: actions/checkout@v4
