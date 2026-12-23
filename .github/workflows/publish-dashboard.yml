@@ -27,15 +27,9 @@ jobs:
     timeout-minutes: 25
     services:
       flaresolverr:
-        image: ghcr.io/germondai/trawl:2.0.1
-        env:
-          LOG_LEVEL: info
-          SESSION_CACHE_DRIVER: memory
-          REDIS_RETRY_DELAY_MS: "0"
-          BROWSER_POOL_SIZE: "1"
+        image: ghcr.io/flaresolverr/flaresolverr:latest
         ports:
           - 8191:8191
-        options: --shm-size=1g
     permissions:
       contents: write
     steps:
