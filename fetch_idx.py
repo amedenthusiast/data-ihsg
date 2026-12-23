@@ -165,8 +165,8 @@ def solve_cloudflare(url):
         try:
             resp = requests.post(
                 FLARESOLVERR_URL,
-                json={"cmd": "request.get", "url": url, "maxTimeout": 60000},
-                timeout=65,
+                json={"cmd": "request.get", "url": url, "maxTimeout": 120000},
+                timeout=135,
             )
             res = resp.json()
             break
