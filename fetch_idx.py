@@ -178,8 +178,11 @@ def solve_cloudflare(url):
         print(f"[FlareSolverr unreachable] {last_err}")
         CF_FAILED_HOSTS.add(host)
         return None
-    if res.get("status") != "ok":
-        print(f"[FlareSolverr failed] {res.get('message')}")
+    if resp.status_code >= 400 or res.get("status") != "ok":
+        print(
+            f"[Solver failed] HTTP {resp.status_code}: "
+            f"{res.get('message') or 'No message returned'}"
+        )
         CF_FAILED_HOSTS.add(host)
         return None
 
