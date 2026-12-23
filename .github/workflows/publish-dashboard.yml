@@ -25,20 +25,20 @@ jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-  services:
-    flaresolverr:
-      image: ghcr.io/flaresolverr/flaresolverr:latest
-      env:
-        LOG_LEVEL: info
-      ports:
-        - 8191:8191
+    services:
+      flaresolverr:
+        image: ghcr.io/flaresolverr/flaresolverr:latest
+        env:
+          LOG_LEVEL: info
+        ports:
+          - 8191:8191
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
+          
       - name: Check out the validated data snapshot
         uses: actions/checkout@v4
         with:
