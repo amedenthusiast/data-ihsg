@@ -56,7 +56,7 @@ jobs:
           echo "=== Sending request.get to Byparr for https://www.idx.co.id ==="
           curl -sS -X POST http://localhost:8191/v1 \
             -H "Content-Type: application/json" \
-            -d '{"cmd": "request.get", "url": "https://www.idx.co.id", "maxTimeout": 120000}' \
+            -d '{"cmd": "request.get", "url": "https://www.idx.co.id/id/perusahaan-tercatat/data-kepemilikan-saham/", "maxTimeout": 120000}' \
             -o /tmp/byparr-response.json \
             -w "\nHTTP_CODE=%{http_code}\nTIME_TOTAL=%{time_total}s\n"
           echo "=== Raw response ==="
@@ -94,6 +94,10 @@ jobs:
           python -m pip install 'openpyxl==3.1.5' 'PyMuPDF==1.28.0' 'curl_cffi'
           python fetch_idx.py "$RUNNER_TEMP/idx-public-reports" "$RUNNER_TEMP/source-status.json" --links "$REPORT_URLS"
 
+      - name: Inspect Byparr logs
+        if: always()
+        run: docker logs --tail 80 $(docker ps -aqf "ancestor=ghcr.io/thephaseless/byparr:latest") || true
+          
       - name: Update dashboard data and record source periods
         run: |
           reports="$RUNNER_TEMP/idx-public-reports"
