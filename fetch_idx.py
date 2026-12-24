@@ -163,11 +163,12 @@ def solve_cloudflare(url):
     res = None
     for _ in range(3):
         try:
-            resp = requests.post(
-                FLARESOLVERR_URL,
-                json={"cmd": "request.get", "url": url, "maxTimeout": 120000},
-                timeout=135,
-            )
+            # 1. Replaced requests.post(...) with payload + optional PROXY_URL
+            payload = {"cmd": "request.get", "url": url, "maxTimeout": 120000}
+            if os.environ.get("PROXY_URL"):
+                payload["proxy"] = {"url": os.environ["PROXY_URL"]}
+
+            resp = requests.post(FLARESOLVERR_URL, json=payload, timeout=135)
             res = resp.json()
             break
         except Exception as exc:
@@ -178,10 +179,12 @@ def solve_cloudflare(url):
         print(f"[FlareSolverr unreachable] {last_err}")
         CF_FAILED_HOSTS.add(host)
         return None
+
+    # 2. Replaced error check to also print Byparr's 'detail' field
     if resp.status_code >= 400 or res.get("status") != "ok":
         print(
             f"[Solver failed] HTTP {resp.status_code}: "
-            f"{res.get('message') or 'No message returned'}"
+            f"{res.get('detail') or res.get('message') or 'No message returned'}"
         )
         CF_FAILED_HOSTS.add(host)
         return None
@@ -200,7 +203,7 @@ def solve_cloudflare(url):
     sess.headers["User-Agent"] = solution["userAgent"]
     CF_SESSION = sess
     return solution.get("response", "").encode("utf-8")
-
+    
 def get(url):
     expected_host = origin(url)
     for attempt in range(3):
