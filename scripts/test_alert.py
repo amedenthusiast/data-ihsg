@@ -49,4 +49,17 @@ with patch.object(bot,"send") as send, patch.object(bot,"daily",return_value=q),
     bot.scan_position(ws,2,row,{})
     send.assert_called_once()
     assert send.call_args.args[0].endswith("(Stop Loss)")
+# A_scaled3: allocation, trade risk, remaining portfolio risk, cash and slots.
+assert bot.a3_lots(1000,930,1e8,1e8,0,0)==248
+assert bot.a3_lots(1000,880,1e8,1e8,0,0)==228
+assert bot.a3_lots(1000,930,1e8,1e8,5e6,2)==122
+assert bot.a3_lots(1000,930,1e8,1e8,6e6,2)==0
+assert bot.a3_lots(1000,930,1e8,200000,0,0)==0
+assert bot.a3_lots(1000,930,1e8,1e8,0,6)==0
+ws.get.return_value=[["Equity IDR","Cash IDR"],[1e8,1e8]]
+assert "248 lot" in bot.sizing(ws,[[],["BBCA",1000,800,"",930]+[""]*6+["CLOSED"]],1000,930)
+assert "0 lot" in bot.sizing(ws,[[],["BBCA",1000,800,"",930]],1000,930)
+ws.get.return_value=[]
+assert bot.sizing(ws,[],1000,930)==""
+assert "Setup A (3×)" in bot.message(dict(s,flow=f),"test",bot.today,1000)
 print("SFS-275 v1.1 offline checks passed")
