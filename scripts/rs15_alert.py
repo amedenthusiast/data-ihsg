@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import requests
 import gspread
 from weekly_signals import read_bars
-from sfs275 import STRATEGY, activation, exit_state, valid_open, risk
+from sfs275 import BUY, STRATEGY, activation, exit_state, valid_open, risk
 
 TZ = ZoneInfo("Asia/Jakarta")
 now = datetime.now(TZ)
@@ -162,15 +162,52 @@ def entry_ok(s, bars):
     return valid_open(s,bars[0][1]) and min(b[2] for b in bars)>s["stop"]
 
 
-def message(s, key, day, op):
+def a3_lots(price, stop, equity, cash, used, positions):
+    """A_scaled3. Reserve original structural risk even after the trail rises."""
+    if positions >= 6 or not 0 < stop < price or min(equity, cash) <= 0:
+        return 0
+    budget = min(.03 * equity, max(0, .06 * equity - used))
+    shares = min(budget / risk(price, stop), min(cash, .25 * equity) / (price * (1 + BUY)))
+    lots = int(shares / 100)
+    return lots if lots >= 2 else 0
+
+
+def sizing(ws, rows, price, stop):
+    # Optional private inputs. Never infer account equity from portfolio holdings.
+    try:
+        headers, values = ws.get("S1:T2", value_render_option="UNFORMATTED_VALUE")
+        if headers != ["Equity IDR", "Cash IDR"]:
+            return ""
+        equity, cash = map(float, values)
+        used = 0.
+        count = 0
+        for r in rows[1:]:
+            if not r or not r[0] or (len(r)>11 and str(r[11]).strip().upper() in ("CLOSED","INVALIDATED")):
+                continue
+            buy, lots, sl = map(float, (r[1], r[2], r[4]))
+            if not 0 < sl < buy or not lots > 0:
+                return ""
+            used += 100 * lots * risk(buy, sl)
+            count += 1
+        n = a3_lots(price, stop, equity, cash, used, count)
+        return f"Simulasi dari Sheet1 S2:T2 dan posisi tercatat: {n} lot. Perbarui saldo dan hitung ulang setelah tiap transaksi."
+    except (ValueError, TypeError, IndexError, OverflowError, gspread.exceptions.APIError):
+        return ""
+
+
+def message(s, key, day, op, size=""):
     f=s["flow"]
-    return (f"{key} | {STRATEGY} | Deep pullback | data {day}\n"
+    return (f"{key} | {STRATEGY} | Setup A (3×) | Deep pullback | data {day}\n"
             f"Open {op:g} | close sinyal {s['close']:g} | Fib {s['fib']:.1%} | RSI {s['divergence']}\n"
             f"SL struktural {s['stop']:g} | +1R {activation(op,s['stop']):.2f} | Supertrend ATR(10) × 2,75\n"
             f"Proyeksi {s['target']:.2f} untuk validasi 2R, tanpa TP tetap. Maksimum 365 hari.\n"
             f"KSEI net 3M s.d. {f['period']} | ritel lokal −{f['retail']:.3f} pp | {f['institution']} +{f['increase']:.3f} pp\n"
-            f"Risiko per lembar termasuk biaya {risk(op,s['stop']):.2f}. Batas risiko 1% ekuitas, "
-            "alokasi 25% per saham, maksimum 6 posisi. Harga pembukaan indikatif, periksa ulang harga dan ukuran lot.")
+            f"Risiko per lembar termasuk biaya {risk(op,s['stop']):.2f}. \n"
+            "Risiko maks. 3% ekuitas per transaksi, total risiko awal terbuka maks. 6%. "
+            "Alokasi maks. 25% per saham, dibatasi kas tersedia, maks. 6 posisi. Tanpa margin.\n"
+            "Periksa harga dan saldo sebelum entry. Minimum 2 lot.\n"
+            + (size or f"Lot pribadi belum dihitung. Contoh dengan ekuitas dan kas Rp100 juta tanpa posisi: {a3_lots(op,s['stop'],1e8,1e8,0,0)} lot."))
+
 
 
 def main():
@@ -260,7 +297,7 @@ def main():
                     save()
                     continue
                 op=bars[0][1]
-                msg=message(s,key,day,op)
+                msg=message(s,key,day,op,sizing(ws,rows,op,s["stop"]))
                 current[key] = ("PENDING",s["stop"])
                 save()
                 send(subject(t,op),msg)
