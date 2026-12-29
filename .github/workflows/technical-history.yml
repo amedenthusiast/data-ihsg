@@ -50,7 +50,7 @@ jobs:
           data = json.loads(gzip.decompress(Path("dashboard.json.gz").read_bytes()))
           codes = {r["code"] for r in data["screen"] if re.fullmatch("[A-Z0-9]{4}", r["code"])}
           start = time.monotonic()
-          ok = failed = streak = stale = unchanged = 0
+          ok = failed = stale = unchanged = 0
 
           def bars_for(code):
               result = subprocess.run(["idx","-o","json","stocks","history",code,"--period","1y"],
@@ -85,7 +85,8 @@ jobs:
               if i == 0 or time.monotonic()-last_log >= 30:
                   last_log = time.monotonic()
                   print(f"{i}/{len(ordered)} checked, next={code}, updated={ok}, current={unchanged}, stale={stale}, skipped={failed}, elapsed={last_log-start:.0f}s")
-              if time.monotonic()-start>3000 or streak>=6:
+              if time.monotonic()-start>3000:
+                  print(f"::warning::Time limit reached; {len(ordered)-i} symbols not checked")
                   break
               path = root/(code+".json")
               requested = False
@@ -97,7 +98,6 @@ jobs:
                       continue
                   requested = True
                   rows = bars_for(code)
-                  streak = 0
                   if len(rows)<34:
                       failed+=1
                       continue
@@ -111,13 +111,11 @@ jobs:
                       continue
                   path.write_text(json.dumps(dict(ticker=code,source="IDX CLI / Yahoo",daily=rows),separators=(",",":")))
                   ok+=1
-                  streak=0
               except PermissionError:
                   print("::warning::Provider refused or rate limited. Stopping without retries.")
                   break
               except (ValueError,TypeError,KeyError,IndexError,subprocess.TimeoutExpired):
                   failed+=1
-                  streak+=1
               finally:
                   if requested:
                       time.sleep(2)
