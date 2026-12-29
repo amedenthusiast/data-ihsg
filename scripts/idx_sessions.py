@@ -71,9 +71,48 @@ def report(root, expected, universe=None):
             out.write("\n" + summary)
 
 
+def report_periods(site, dashboard, now):
+    """Report data dates independently of download availability."""
+    import gzip
+    import re
+    details = json.loads(gzip.decompress((site / "details.json.gz").read_bytes()))
+    market = json.loads((site / "market.json").read_text(encoding="utf-8"))["rows"]
+    sources = dashboard["sources"]
+    periods = {
+        "own5": sources.get("own5", {}).get("period"),
+        "market": market[-1]["date"] if market else None,
+        "own1": sources.get("own1", {}).get("period"),
+        "types": sources.get("screen", {}).get("period"),
+        "investor": details.get("periods"),
+        "balance": details.get("balancePeriod"),
+    }
+    last_month = (now.date().replace(day=1) - dt.timedelta(days=1)).isoformat()[:7]
+    last_close = completed(now).isoformat()
+    lines = ["### Report periods (independent of download access)",
+             "| Source | Frequency | Latest validated | Reference | Status |",
+             "| --- | --- | --- | --- | --- |"]
+    for name, period in periods.items():
+        daily = name in ("own5", "market")
+        ref = last_close if daily else last_month
+        values = re.findall(r"\d{4}-\d{2}-\d{2}" if daily else r"\d{4}-\d{2}", str(period))
+        latest = max(values, default="")
+        state = "MISSING" if not latest else "CURRENT" if latest == ref else "AHEAD" if latest > ref else "BEHIND"
+        cadence = "Trading day" if daily else "Monthly"
+        lines.append(f"| {name} | {cadence} | {latest or '-'} | {ref} | {state} |")
+    lines.append("Reference = last completed session or previous calendar month. Publication can lag.")
+    summary = "\n".join(lines) + "\n"
+    print(summary)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+            out.write("\n" + summary)
+    return summary
+
+
 if __name__ == "__main__":
     import sys
     import gzip
-    stocks = json.loads(gzip.decompress(Path(sys.argv[2]).read_bytes()))["screen"]
+    dashboard = json.loads(gzip.decompress(Path(sys.argv[2]).read_bytes()))
+    stocks = dashboard["screen"]
+    report_periods(Path(sys.argv[2]).parent, dashboard, dt.datetime.now(ZONE))
     report(Path(sys.argv[1]), completed(dt.datetime.now(ZONE)),
            {r["code"] for r in stocks if len(r["code"]) == 4 and r["code"].isascii() and r["code"].isalnum()})
