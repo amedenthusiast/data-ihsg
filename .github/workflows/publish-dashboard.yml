@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 25
     services:
       flaresolverr:
-        image: ghcr.io/thephaseless/byparr:latest
+        image: ghcr.io/thephaseless/byparr:main
         ports:
           - 8191:8191
         options: --shm-size=1g --memory=2g
@@ -96,7 +96,7 @@ jobs:
 
       - name: Inspect Byparr logs
         if: always()
-        run: docker logs --tail 80 $(docker ps -aqf "ancestor=ghcr.io/thephaseless/byparr:latest") || true
+        run: docker logs --tail 80 $(docker ps -aqf "ancestor=ghcr.io/thephaseless/byparr:main") || true
           
       - name: Update dashboard data and record source periods
         run: |
