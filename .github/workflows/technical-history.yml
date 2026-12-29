@@ -39,7 +39,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/idx" idx-cli@0.5.1
           export PATH="$RUNNER_TEMP/idx/node_modules/.bin:$PATH"
           idx --version
-          PYTHONPATH=source/scripts python - <<'PY'
+          PYTHONPATH=source/scripts python -u - <<'PY'
           import datetime as dt, gzip, json, math, os, re, subprocess, time
           from pathlib import Path
           from zoneinfo import ZoneInfo
@@ -78,16 +78,29 @@ jobs:
               return [out[k] for k in sorted(out)]
 
           # Refresh existing archives first. Never replace a good series with a partial response.
-          for code in sorted(codes,key=lambda c:(not (root/(c+".json")).exists(),c)):
+          ordered = sorted(codes,key=lambda c:(not (root/(c+".json")).exists(),c))
+          last_log = start
+          print(f"Starting {len(ordered)} daily histories for {today} WIB; progress every 30 seconds.")
+          for i, code in enumerate(ordered):
+              if i == 0 or time.monotonic()-last_log >= 30:
+                  last_log = time.monotonic()
+                  print(f"{i}/{len(ordered)} checked, next={code}, updated={ok}, current={unchanged}, stale={stale}, skipped={failed}, elapsed={last_log-start:.0f}s")
               if time.monotonic()-start>3000 or streak>=6:
                   break
               path = root/(code+".json")
+              requested = False
               try:
+                  doc = json.loads(path.read_text()) if path.exists() else {}
+                  old = doc.get("daily", [])
+                  if doc.get("ticker") == code and len(old) >= 34 and bar_date(old[-1]) == today:
+                      unchanged += 1
+                      continue
+                  requested = True
                   rows = bars_for(code)
+                  streak = 0
                   if len(rows)<34:
                       failed+=1
                       continue
-                  old = json.loads(path.read_text())["daily"] if path.exists() else []
                   if old and (rows[-1][0]<old[-1][0] or len(rows)<0.85*len(old)):
                       raise ValueError("Regressing history")
                   if bar_date(rows[-1]) != today:
@@ -106,8 +119,9 @@ jobs:
                   failed+=1
                   streak+=1
               finally:
-                  time.sleep(2)
-          print(f"{today}: updated={ok}, unchanged={unchanged}, stale={stale}, skipped={failed}")
+                  if requested:
+                      time.sleep(2)
+          print(f"{today}: checked={ok+unchanged+stale+failed}/{len(codes)}, updated={ok}, unchanged={unchanged}, stale={stale}, skipped={failed}")
           report(root.parent, today, codes)
           PY
       - uses: actions/upload-artifact@v4
