@@ -135,6 +135,18 @@ jobs:
                       print(f"::warning::{key}: {status['state']}. Validated data through {period}.")
           PY
 
+      - name: Read technical archives for the dashboard summary
+        uses: actions/checkout@v4
+        with:
+          ref: technical-snapshots
+          path: .technical-prices
+          persist-credentials: false
+          sparse-checkout: |
+            trends
+            daily
+      - name: Report technical coverage separately from IDX downloads
+        run: python scripts/idx_sessions.py .technical-prices site/dashboard.json.gz
+
       - name: Check whether the report cache has content
         id: report-cache
         run: |

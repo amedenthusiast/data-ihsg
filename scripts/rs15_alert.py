@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import requests
 import gspread
 from weekly_signals import read_bars
+from idx_sessions import previous, session
 from sfs275 import BUY, STRATEGY, activation, exit_state, valid_open, risk
 
 TZ = ZoneInfo("Asia/Jakarta")
@@ -114,7 +115,7 @@ def scan_position(ws, i, row, ledger):
         return
     if not sl:
         possible = [v[1] for k,v in ledger.items() if k.startswith("SFS275v11-") and k.endswith("-"+t) and v[0] in ("SENT","QUEUED")
-                    and 0<(start-date.fromisoformat(k.split("-")[1])).days<=4 and v[1]]
+                    and previous(start)==date.fromisoformat(k.split("-")[1]) and v[1]]
         if len(possible)!=1:
             raise ValueError("Specify initial stop in E")
         sl = possible[0]
@@ -211,8 +212,8 @@ def message(s, key, day, op, size=""):
 
 
 def main():
-    if today.weekday()>=5:
-        print("Weekend: no market alerts")
+    if not session(today):
+        print("Non-trading day: no market alerts")
         return
     book = private_book()
     ws, log = book.worksheet("Sheet1"), book.worksheet("RS15")
@@ -261,12 +262,17 @@ def main():
     if os.environ.get("SCREEN")=="yes" and intra and (now.hour,now.minute)>=(9,10):
         feed = json.loads(Path("feed/signals.json").read_text())
         day = date.fromisoformat(feed["session"])
+        if feed.get("status") == "STALE" and not feed["signals"]:
+            print("::warning::Buy screening paused: incomplete IHSG archive")
+            if errors:
+                raise RuntimeError
+            return
         if feed["strategy"]!=STRATEGY or min(feed["coverage"]["eligible"],feed["coverage"]["flow_covered"])<100:
             raise ValueError("feed integrity")
         # Check archive for intervening sessions, including after public holidays.
         index=daily("IHSG")
         prior=index[index.index.date<today]
-        if prior.empty or day!=prior.index[-1].date() or not 1<=(today-day).days<=4:
+        if prior.empty or day!=prior.index[-1].date() or day != previous(today):
             if errors:
                 raise RuntimeError
             return

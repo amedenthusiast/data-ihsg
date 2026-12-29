@@ -6,10 +6,11 @@ from urllib.parse import quote
 from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
 
+from idx_sessions import completed, bar_date, report, previous
 zone = ZoneInfo("Asia/Jakarta")
-today = dt.datetime.now(zone).date()
+target = completed(dt.datetime.now(zone))
 root = Path("archive/trends")
-root.mkdir(exist_ok=True)
+
 blocked = set()
 
 def get(url, provider):
@@ -25,9 +26,9 @@ def get(url, provider):
             print(f"::warning::{provider} HTTP {e.code}. No further calls this run.")
         raise
 
-def history(code):
+def history(code, period="5y"):
     symbol = "^JKSE" if code=="IHSG" else code+".JK"
-    url = "https://query1.finance.yahoo.com/v8/finance/chart/"+quote(symbol)+"?interval=1d&range=5y"
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/"+quote(symbol)+"?interval=1d&range="+period
     chart = json.loads(get(url,"Yahoo"))["chart"]["result"][0]
     meta = chart["meta"]
     if meta["symbol"]!=symbol or meta["dataGranularity"]!="1d" or meta.get("currency")!="IDR":
@@ -37,13 +38,54 @@ def history(code):
     for i,t in enumerate(chart["timestamp"]):
         d = dt.datetime.fromtimestamp(t,zone).date()
         o,h,l,c,v = [q[k][i] for k in ("open","high","low","close","volume")]
-        if None in (o,h,l,c,v) or d>today or not all(map(math.isfinite,(o,h,l,c,v))):
+        if None in (o,h,l,c,v) or d>target or not all(map(math.isfinite,(o,h,l,c,v))):
             continue
         if 0<l<=min(o,c)<=max(o,c)<=h and v>=0:
             bars[d]=[t,o,h,l,c,v]
     return [bars[d] for d in sorted(bars)]
 
+def refresh(code, old):
+    # Recheck stale data even when an earlier attempt ran today.
+    if old and bar_date(old[-1]) == target:
+        return old, "unchanged"
+    for period in ("5y", "1mo", "5d"):
+        if "Yahoo" in blocked:
+            break
+        try:
+            rows = history(code, period)
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as err:
+            if code == "IHSG":
+                print(period, type(err).__name__)
+            continue
+        if code == "IHSG":
+            print("IHSG", period, bar_date(rows[-1]) if rows else "empty", "expected", target)
+        if not rows or bar_date(rows[-1]) != target:
+            if period == "5y" and code != "IHSG" and (not rows or (target-bar_date(rows[-1])).days > 25):
+                break
+            continue
+        if period == "5y":
+            if len(rows) < max(2, .85*len(old)):
+                continue
+            result = rows
+        else:
+            # Never splice a split-adjusted series onto a different price basis.
+            if not old:
+                break
+            patch = {bar_date(r): r for r in rows}
+            overlap = patch.get(bar_date(old[-1]))
+            if not overlap or not math.isclose(overlap[4], old[-1][4], rel_tol=1e-5):
+                continue
+            result = old + [r for r in rows if bar_date(r)>bar_date(old[-1])]
+        if len(result) < 2 or bar_date(result[-2]) != previous(target):
+            continue
+        return result, "updated"
+    return old, "stale" if old else "missing"
+
+
 def collect():
+    root.mkdir(parents=True, exist_ok=True)
+    from collections import Counter
+    counts = Counter()
     import gzip
     stocks=json.loads(gzip.decompress(Path("dashboard.json.gz").read_bytes()))["screen"]
     codes = {r["code"] for r in stocks if re.fullmatch("[A-Z0-9]{4}",r["code"])}
@@ -57,7 +99,7 @@ def collect():
     except Exception as e:
         print("Directory unavailable",type(e).__name__)
     start=time.monotonic()
-    count=seen=0
+    seen=0
     priority=["IHSG","MDKA","BBRI","BBCA","IMPC","SSIA"]
     def age(c):
         p=root/(c+".json")
@@ -68,30 +110,20 @@ def collect():
         file=root/(code+".json")
         doc=json.loads(file.read_text()) if file.exists() else {"ticker":code}
         old=doc.get("daily",[])
-        if "Yahoo" not in blocked:
-            try:
-                if doc.get("checked")==str(today) and old:
-                    count+=1
-                    if code in paths:
-                        doc["path"]=paths[code]
-                    file.write_text(json.dumps(doc,separators=(",",":")))
-                    continue
-                bars=history(code)
-                if len(bars)>=2 and (not old or bars[-1][0]>=old[-1][0] and len(bars)>=.85*len(old)):
-                    doc.update(daily=bars,checked=str(today))
-                    count+=1
-            except Exception as e:
-                if seen<6: print(code,"Yahoo",str(e)[:80])
+        bars, status = refresh(code, old)
+        counts[status] += 1
+        if status in ("updated", "unchanged"):
+            doc.update(daily=bars, checked=str(target))
         if code in paths:
             doc["path"]=paths[code]
         if doc.get("daily"):
             file.write_text(json.dumps(doc,separators=(",",":")))
         seen+=1
         if seen in (1,6) or seen%100==0:
-            print(f"{seen} checked, {count} prices",flush=True)
+            print(f"{seen} checked, {dict(counts)}",flush=True)
         time.sleep(1.25)
-    print(f"{seen} checked, {count} prices")
-    if not count: raise SystemExit("No new Yahoo prices")
+    print(f"{seen} checked, {dict(counts)}")
+    report(root.parent, target, codes)
 
 if __name__=="__main__":
     collect()

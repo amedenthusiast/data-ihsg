@@ -27,6 +27,11 @@ jobs:
           path: archive
           persist-credentials: false
           sparse-checkout: daily
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+          sparse-checkout: scripts
       - name: Collect validated daily bars with IDX CLI
         env:
           IDX_HISTORY_PROVIDER: yahoo
@@ -34,17 +39,18 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/idx" idx-cli@0.5.1
           export PATH="$RUNNER_TEMP/idx/node_modules/.bin:$PATH"
           idx --version
-          python - <<'PY'
+          PYTHONPATH=source/scripts python - <<'PY'
           import datetime as dt, gzip, json, math, os, re, subprocess, time
           from pathlib import Path
           from zoneinfo import ZoneInfo
           zone = ZoneInfo("Asia/Jakarta")
-          today = dt.datetime.now(zone).date()
+          from idx_sessions import completed, report, bar_date
+          today = completed(dt.datetime.now(zone))
           root = Path("archive/daily")
           data = json.loads(gzip.decompress(Path("dashboard.json.gz").read_bytes()))
           codes = {r["code"] for r in data["screen"] if re.fullmatch("[A-Z0-9]{4}", r["code"])}
           start = time.monotonic()
-          ok = failed = streak = 0
+          ok = failed = streak = stale = unchanged = 0
 
           def bars_for(code):
               result = subprocess.run(["idx","-o","json","stocks","history",code,"--period","1y"],
@@ -60,7 +66,9 @@ jobs:
               out = {}
               for r in rows:
                   d = dt.date.fromisoformat(r["date"][:10])
-                  if d > today or r.get("symbol",code) not in (code,code+".JK"):
+                  if d > today:
+                      continue
+                  if r.get("symbol",code) not in (code,code+".JK"):
                       raise ValueError("Wrong date or symbol")
                   o,h,l,c,v = (r[k] for k in ("open","high","low","close","volume"))
                   if not all(math.isfinite(x) for x in (o,h,l,c,v)) or not 0<l<=min(o,c)<=max(o,c)<=h or v<0:
@@ -82,6 +90,12 @@ jobs:
                   old = json.loads(path.read_text())["daily"] if path.exists() else []
                   if old and (rows[-1][0]<old[-1][0] or len(rows)<0.85*len(old)):
                       raise ValueError("Regressing history")
+                  if bar_date(rows[-1]) != today:
+                      stale += 1
+                      continue
+                  if rows == old:
+                      unchanged += 1
+                      continue
                   path.write_text(json.dumps(dict(ticker=code,source="IDX CLI / Yahoo",daily=rows),separators=(",",":")))
                   ok+=1
                   streak=0
@@ -93,9 +107,8 @@ jobs:
                   streak+=1
               finally:
                   time.sleep(2)
-          print(f"Validated {ok}/{len(codes)} stocks, {failed} skipped. Prior files preserved.")
-          if not ok:
-              raise SystemExit("No valid series received")
+          print(f"{today}: updated={ok}, unchanged={unchanged}, stale={stale}, skipped={failed}")
+          report(root.parent, today, codes)
           PY
       - uses: actions/upload-artifact@v4
         with:

@@ -62,4 +62,25 @@ assert "0 lot" in bot.sizing(ws,[[],["BBCA",1000,800,"",930]],1000,930)
 ws.get.return_value=[]
 assert bot.sizing(ws,[],1000,930)==""
 assert "Setup A (3×)" in bot.message(dict(s,flow=f),"test",bot.today,1000)
+# Year-end holidays, stale cache, partial candles and fallback history.
+from idx_sessions import completed, previous, ZONE
+from datetime import date
+import trends
+assert previous(date(2026,12,28)) == date(2026,12,23)
+assert previous(date(2027,1,4)) == date(2026,12,30)
+assert completed(datetime(2026,12,29,12)) == date(2026,12,28)
+assert completed(datetime(2026,12,29,17)) == date(2026,12,29)
+def candle(d):
+    return [int(datetime(2026,12,d,9,tzinfo=ZONE).timestamp()),99,101,98,100,1000]
+old = [candle(22), candle(23)]
+new = old + [candle(28), candle(29)]
+with patch.object(trends,"target",date(2026,12,29)):
+    with patch.object(trends,"history",side_effect=[old,new[1:]]) as fetch:
+        assert trends.refresh("IHSG",old) == (new,"updated")
+        assert fetch.call_count == 2
+        assert trends.refresh("IHSG",new) == (new,"unchanged")
+    with patch.object(trends,"history",return_value=old):
+        assert trends.refresh("IHSG",old) == (old,"stale")
+    with patch.object(trends,"history",return_value=old+[candle(29)]):
+        assert trends.refresh("IHSG",old) == (old,"stale")
 print("SFS-275 v1.1 offline checks passed")

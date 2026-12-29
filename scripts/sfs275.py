@@ -1,4 +1,5 @@
 """SFS-275 v1.1 Candidate A, daily close signals and next-session rules."""
+import os
 import json
 import re
 import sys
@@ -7,6 +8,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 from weekly_signals import read_bars, step, ZONE
+from idx_sessions import completed, previous
 from rs15_flow import load_flow
 
 STRATEGY = "SFS-275-v1.1"
@@ -160,10 +162,21 @@ def exit_state(q,start,buy,stop,old,today):
 def main(root,output):
     now=datetime.now(ZONE)
     idx=read_bars(json.loads((root/"IHSG.json").read_text()))
-    day=idx.index[-1].date()
-    age=(now.date()-day).days
-    if not 0<=age<=4 or (age==0 and now.hour<16) or len(idx)<253:
-        raise ValueError("Stale or unfinished index")
+    expected = completed(now)
+    idx = idx[idx.index.date <= expected]
+    if len(idx) < 253:
+        raise ValueError("Insufficient IHSG history")
+    day = idx.index[-1].date()
+    if day != expected or idx.index[-2].date() != previous(expected):
+        reason = f"IHSG incomplete: last two sessions {idx.index[-2].date()}, {day}; expected {previous(expected)}, {expected}"
+        print("::warning::" + reason)
+        if os.getenv("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+                out.write("### Buy screening paused\n" + reason + "\n")
+        output.write_text(json.dumps(dict(strategy=STRATEGY, session=str(day),
+            status="STALE", expected=str(expected), market_open_for_signals=False,
+            coverage=dict(eligible=0, flow_covered=0), signals=[]), indent=2)+"\n")
+        return
     allowed=bool(market_structure(idx)[idx.index[-1]]["markdown_veto"] and
                  idx.c.pct_change(5).iloc[-1]>-.05 and idx.c.pct_change(21).iloc[-1]>-.10)
     history=load_flow()
@@ -178,13 +191,14 @@ def main(root,output):
             if obj["ticker"]!=t:
                 raise ValueError("ticker mismatch")
             q=read_bars(obj)
+            q=q[q.index.date <= expected]
         except (ValueError,KeyError,TypeError,OverflowError):
             counts["invalid"]+=1
             continue
         if len(q)<253:
             counts["insufficient"]+=1
             continue
-        if q.index[-1]!=idx.index[-1]:
+        if not q.index[-2:].equals(idx.index[-2:]):
             counts["stale"]+=1
             continue
         counts["eligible"]+=1
