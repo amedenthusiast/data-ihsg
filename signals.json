@@ -1,14 +1,12 @@
 {
   "strategy": "SFS-275-v1.1",
   "session": "2026-12-29",
+  "status": "STALE",
+  "expected": "2026-12-30",
   "market_open_for_signals": false,
   "coverage": {
-    "eligible": 817,
-    "stale": 89,
-    "insufficient": 11,
-    "invalid": 0,
-    "flow_covered": 817,
-    "flow_pass": 237
+    "eligible": 0,
+    "flow_covered": 0
   },
   "signals": []
 }
